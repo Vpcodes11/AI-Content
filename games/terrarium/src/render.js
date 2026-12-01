@@ -1,6 +1,7 @@
 // Storybook renderer: gouache palette, ink outlines, paper grain, a windowsill scene.
 // Everything is drawn in code (no image files). Static layers are cached per screen size.
 import { W, H, SOIL_Y, NCOL, COLW, DAY_LEN, light, plantHeight } from './sim.js';
+import { wash, inkLine, dryBrush, makeSprite, drawSprite, softCopy, sampleQuad, ellipsePoly, leafPoly, polyPath, wobble, rgba, shade, rng as prng } from './paint.js';
 
 // ---------- palette ----------
 const INK = '#3a2a22';
@@ -137,6 +138,9 @@ function buildCache(view) {
     soil: buildSoil(view),
     grain,
     drops: makeCondensation(),
+    sprites: buildSprites(view.scale * dpr * 1.6),
+    jar: buildJar(view.scale * dpr),
+    fore: buildForeground(view),
   };
   cache.props = cache.day.props;
 }
@@ -722,70 +726,70 @@ function drawGlowbell(ctx, p, t, night) {
   const tipX = p.x + side * (6 + h * 0.12) + sway + wilt * side * 10;
   const tipY = base - h + wilt * 18;
   const col = C.bells[p.hue % C.bells.length];
-  // stem
-  ctx.beginPath();
-  ctx.moveTo(p.x, base);
-  ctx.bezierCurveTo(p.x - side * 4, base - h * 0.45, tipX - side * 6, tipY - 10, tipX, tipY);
-  inkStroke(ctx, 3.2, INK);
-  inkStroke(ctx, 1.8, wilt > 0.3 ? '#8f9a58' : C.stem);
-  // leaves
+  // tapered stem
+  const pts = [];
+  for (let i = 0; i <= 14; i++) {
+    const u = i / 14;
+    const a = [p.x, base], b = [p.x - side * 4, base - h * 0.45], c = [tipX - side * 6, tipY - 10], d = [tipX, tipY];
+    const k = 1 - u;
+    pts.push([
+      k * k * k * a[0] + 3 * k * k * u * b[0] + 3 * k * u * u * c[0] + u * u * u * d[0],
+      k * k * k * a[1] + 3 * k * k * u * b[1] + 3 * k * u * u * c[1] + u * u * u * d[1],
+    ]);
+  }
+  taperStem(ctx, pts, 2.6, 0.9, wilt > 0.3 ? '#8f9a58' : C.stem, p.id);
+  // painted leaves
   const lsz = 10 + p.size * 10;
-  for (const [k, ang] of [[0.18, -0.5], [0.3, Math.PI + 0.5]]) {
+  const leaf = SP.leaves[p.id % SP.leaves.length];
+  for (const [k, ang, flip] of [[0.18, -0.5, 1], [0.3, Math.PI + 0.5, -1]]) {
     const ly = base - h * k;
     const lx = p.x - side * 2 * k;
-    leafPath(ctx, lx, ly, lsz, lsz * 0.34, ang + (k > 0.2 ? wilt : -wilt) * 0.6);
-    ctx.fillStyle = wilt > 0.3 ? '#a3a062' : C.leaf;
-    ctx.fill();
-    inkStroke(ctx, 0.9);
-    ctx.beginPath();
-    ctx.moveTo(lx, ly);
-    ctx.lineTo(lx + Math.cos(ang) * lsz * 0.8, ly + Math.sin(ang) * lsz * 0.8);
-    inkStroke(ctx, 0.5, 'rgba(58,42,34,0.4)');
+    drawSprite(ctx, leaf, lx, ly, ang + (k > 0.2 ? wilt : -wilt) * 0.6, lsz / 20, (lsz / 20) * flip);
   }
   // hanging bell (or bud)
   const swing = Math.sin(t * 1.6 + v * 6) * 0.12;
   ctx.save();
   ctx.translate(tipX, tipY);
   ctx.rotate(side * 0.35 + swing);
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(side * 3, 2, side * 2, 5); inkStroke(ctx, 1.2, C.stem);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(side * 3, 2, side * 2, 5); inkStroke(ctx, 1.1, C.stem);
   ctx.translate(side * 2, 5);
   if (p.bloom) {
-    const s = 0.85 + p.size * 0.25;
-    ctx.scale(s, s);
-    const bg = ctx.createLinearGradient(0, 0, 0, 14);
-    bg.addColorStop(0, lerpColor(col, '#ffffff', 0.25));
-    bg.addColorStop(1, col);
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.moveTo(-3, 0);
-    ctx.quadraticCurveTo(-5, 6, -8, 12);
-    ctx.quadraticCurveTo(-6.5, 14.5, -4.5, 12.5);
-    ctx.quadraticCurveTo(-2.3, 15, 0, 12.8);
-    ctx.quadraticCurveTo(2.3, 15, 4.5, 12.5);
-    ctx.quadraticCurveTo(6.5, 14.5, 8, 12);
-    ctx.quadraticCurveTo(5, 6, 3, 0);
-    ctx.quadraticCurveTo(0, -1.5, -3, 0);
-    ctx.fill();
-    inkStroke(ctx, 1.1);
-    // inner shading + petal veins
-    ctx.beginPath(); ctx.moveTo(-2, 2); ctx.quadraticCurveTo(-3, 8, -4.5, 12); inkStroke(ctx, 0.5, 'rgba(58,42,34,0.3)');
-    ctx.beginPath(); ctx.moveTo(2, 2); ctx.quadraticCurveTo(3, 8, 4.5, 12); inkStroke(ctx, 0.5, 'rgba(58,42,34,0.3)');
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    blob(ctx, -3.5, 5, 1, 3, 0.3); ctx.fill();
-    ctx.fillStyle = '#f7e08a';
-    blob(ctx, 0, 14.5, 1.2, 1.2); ctx.fill();
+    const sc = 1.25 + p.size * 0.35;
+    drawSprite(ctx, SP.bells[p.hue % SP.bells.length], 0, 0, 0, sc, sc);
   } else {
-    const s = 0.6 + p.size * 0.5;
-    ctx.fillStyle = '#b9d98f';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(-4 * s, 5 * s, 0, 10 * s);
-    ctx.quadraticCurveTo(4 * s, 5 * s, 0, 0);
-    ctx.fill();
-    inkStroke(ctx, 0.9);
+    const sc = 0.9 + p.size * 0.6;
+    drawSprite(ctx, SP.bud, 0, 0, 0, sc, sc);
   }
   ctx.restore();
   return { x: tipX, y: tipY + 10, col };
+}
+
+function taperStem(ctx, pts, w0, w1, color, seed) {
+  const L = [], R = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0];
+    const n = Math.hypot(nx, ny) || 1;
+    nx /= n; ny /= n;
+    const w = mix(w0, w1, i / (pts.length - 1)) / 2;
+    L.push([pts[i][0] + nx * w, pts[i][1] + ny * w]);
+    R.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(L[0][0], L[0][1]);
+  for (const q of L) ctx.lineTo(q[0], q[1]);
+  for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(40,60,30,0.25)';
+  ctx.beginPath();
+  ctx.moveTo(R[0][0], R[0][1]);
+  for (let i = 0; i < R.length; i++) ctx.lineTo(mix(R[i][0], pts[i][0], 0.4), mix(R[i][1], pts[i][1], 0.4));
+  for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+  ctx.fill();
+  inkLine(ctx, R, { closed: false, width: 0.9, seed, lose: 0.3, alpha: 0.8 });
+  inkLine(ctx, L, { closed: false, width: 0.6, seed: seed + 1, lose: 0.5, alpha: 0.5 });
 }
 
 function drawMushroom(ctx, p, night) {
@@ -847,16 +851,8 @@ function drawNibbler(ctx, b, t) {
     const lx = -3 + i * 3, sw = moving ? Math.sin(t * 14 + i * 2 + b.id) * 1.2 : 0;
     ctx.beginPath(); ctx.moveTo(lx, -2); ctx.lineTo(lx + sw, bob + 0.3); ctx.stroke();
   }
-  // body
-  ctx.fillStyle = '#a8d27c';
-  blob(ctx, 0, -5, 6.6, 5); ctx.fill();
-  inkStroke(ctx, 1);
-  ctx.fillStyle = 'rgba(120,170,80,0.55)';
-  blob(ctx, -1, -2.6, 5, 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(80,120,60,0.5)'; ctx.lineWidth = 0.6;
-  for (const x of [-3, -0.5]) { ctx.beginPath(); ctx.arc(x, -5, 4.2, -0.9, 0.9); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  blob(ctx, -2.5, -8, 2, 1, -0.3); ctx.fill();
+  // body (watercolour sprite)
+  drawSprite(ctx, SP.nibbler, 0, 0);
   // face
   eye(ctx, 3.4, -6.4, 1.7, t, b.id);
   ctx.fillStyle = C.cheek;
@@ -973,7 +969,7 @@ function drawFirefly(ctx, b, t, night) {
 function drawCritter(ctx, b, t, night) {
   ctx.save();
   ctx.translate(b.x, b.y + (b.k === 'nibbler' || b.k === 'snail' ? 2 : 0));
-  const sc = b.k === 'firefly' ? 1.25 : 1.15;
+  const sc = { nibbler: 1.45, hunter: 1.35, snail: 1.3, firefly: 1.4 }[b.k];
   ctx.scale(b.dir < 0 ? -sc : sc, sc);
   if (b.k === 'nibbler') drawNibbler(ctx, b, t);
   else if (b.k === 'hunter') drawBeetle(ctx, b, t);
@@ -1011,32 +1007,8 @@ function drawLitter(ctx, s) {
 
 // ---------- glass ----------
 function drawGlassFront(ctx, s, night, t) {
-  // glass body edges
-  jarPath(ctx, GLASS / 2);
-  ctx.lineWidth = GLASS;
-  ctx.strokeStyle = 'rgba(214,238,230,0.28)';
-  ctx.stroke();
-  jarPath(ctx, GLASS);
-  inkStroke(ctx, 1.6, 'rgba(58,42,34,0.7)');
-  jarPath(ctx, 0);
-  inkStroke(ctx, 0.9, 'rgba(58,42,34,0.28)');
-  // thick base
-  ctx.fillStyle = 'rgba(200,230,218,0.35)';
-  roundRect(ctx, 10, H - 2, W - 20, GLASS - 1, 4);
-  ctx.fill();
-  // highlights
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-2, 70); ctx.quadraticCurveTo(-3, 200, -2, 300); ctx.stroke();
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(-2, 318); ctx.lineTo(-2, 340); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(W + 2, 90); ctx.lineTo(W + 2, 190); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(14, 14); ctx.quadraticCurveTo(30, -2, 56, -4); ctx.stroke();
+  const J = cache.jar;
+  ctx.drawImage(J.c, -J.ax, -J.ay, J.w, J.h);
   // condensation beads (more when humid, mostly at night)
   const a = clamp(s.humidity * 0.06, 0, 0.85) * (0.35 + 0.65 * night);
   if (a > 0.03) {
@@ -1048,56 +1020,211 @@ function drawGlassFront(ctx, s, night, t) {
       blob(ctx, d.x - d.r * 0.3, d.y - d.r * 0.4, d.r * 0.3, d.r * 0.3); ctx.fill();
     }
   }
-  // lip of the neck
-  const nl = (W - NECKW) / 2;
-  ctx.fillStyle = 'rgba(214,238,230,0.5)';
-  roundRect(ctx, nl - GLASS - 4, -NECK - GLASS - 4, NECKW + GLASS * 2 + 8, 9, 4.5);
-  ctx.fill();
-  inkStroke(ctx, 1.2, 'rgba(58,42,34,0.6)');
-  // cork
-  const cg = ctx.createLinearGradient(0, -NECK - CORK - 6, 0, -NECK + 4);
-  cg.addColorStop(0, '#e2b789');
-  cg.addColorStop(1, C.corkDark);
-  ctx.fillStyle = cg;
-  roundRect(ctx, nl - 2, -NECK - CORK - 4, NECKW + 4, CORK + 2, 7);
-  ctx.fill();
-  inkStroke(ctx, 1.3);
-  ctx.fillStyle = '#ecc69a';
-  roundRect(ctx, nl + 2, -NECK - CORK - 3, NECKW - 4, 5, 3);
-  ctx.fill();
-  const rr = rng(3);
-  ctx.fillStyle = 'rgba(110,70,35,0.45)';
-  for (let i = 0; i < 40; i++) { blob(ctx, nl + 4 + rr() * (NECKW - 8), -NECK - CORK + 4 + rr() * (CORK - 8), 0.6 + rr(), 0.5 + rr() * 0.6); ctx.fill(); }
-  // twine + bow + tag
-  const ty = -NECK * 0.45;
-  for (const dy of [-1.6, 1.6]) {
-    ctx.beginPath(); ctx.moveTo(nl - GLASS, ty + dy); ctx.quadraticCurveTo(W / 2, ty + dy + 3, W - nl + GLASS, ty + dy);
-    inkStroke(ctx, 2.4, INK); inkStroke(ctx, 1.4, C.twine);
-  }
-  const bx = W - nl + GLASS - 6, by = ty;
-  ctx.fillStyle = C.twine;
-  for (const sgn of [-1, 1]) {
-    ctx.beginPath(); ctx.ellipse(bx + sgn * 5, by - 2, 5, 2.6, sgn * 0.4, 0, Math.PI * 2); inkStroke(ctx, 2.6, INK); inkStroke(ctx, 1.4, C.twine);
-  }
-  ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + 4, by + 10, bx + 10, by + 18); inkStroke(ctx, 1.1);
-  // paper tag
-  const swing = Math.sin(t * 0.8) * 0.04;
+  // tag number (the tag itself is painted into the jar layer)
   ctx.save();
-  ctx.translate(bx + 10, by + 18);
-  ctx.rotate(0.22 + swing);
-  ctx.fillStyle = C.paper;
-  ctx.beginPath();
-  ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.lineTo(10, 6); ctx.lineTo(10, 28); ctx.lineTo(-10, 28); ctx.lineTo(-10, 6); ctx.closePath();
-  ctx.fill();
-  inkStroke(ctx, 1);
-  ctx.beginPath(); ctx.arc(0, 4.5, 1.6, 0, Math.PI * 2); inkStroke(ctx, 0.8);
+  ctx.translate(TAG.x, TAG.y);
+  ctx.rotate(TAG.rot);
   ctx.fillStyle = INK;
-  ctx.font = 'italic 7.5px Georgia, "Palatino Linotype", serif';
   ctx.textAlign = 'center';
+  ctx.font = 'italic 7.5px Georgia, "Palatino Linotype", serif';
   ctx.fillText('No.', 0, 15.5);
   ctx.font = 'italic 9px Georgia, "Palatino Linotype", serif';
   ctx.fillText(String(Math.min(99, Math.floor(s.time / DAY_LEN) + 1)), 0, 25);
   ctx.restore();
+}
+
+// ---------- watercolour sprites ----------
+let SP = null;          // sprites in use for the current draw (scene or icons)
+let iconSprites = null;
+
+function bellOutline() {
+  const seg = (a, c, b, n) => sampleQuad(a, c, b, n);
+  return [
+    ...seg([-3, 0], [-5, 6], [-8, 12], 6),
+    ...seg([-8, 12], [-6.5, 14.5], [-4.5, 12.5], 3).slice(1),
+    ...seg([-4.5, 12.5], [-2.3, 15], [0, 12.8], 3).slice(1),
+    ...seg([0, 12.8], [2.3, 15], [4.5, 12.5], 3).slice(1),
+    ...seg([4.5, 12.5], [6.5, 14.5], [8, 12], 3).slice(1),
+    ...seg([8, 12], [5, 6], [3, 0], 6).slice(1),
+    ...seg([3, 0], [0, -1.5], [-3, 0], 3).slice(1, -1),
+  ];
+}
+
+function buildSprites(density) {
+  const bells = C.bells.map((col, i) => makeSprite(22, 22, 11, 3, density, (g) => {
+    const o = bellOutline();
+    wash(g, o, col, { seed: 10 + i, alpha: 0.4, layers: 6, jitter: 0.9, granulate: 0.6, lift: [-3.2, 5, 1.5, 3.4], shadow: [4.5, 8, 3, 6] });
+    wash(g, ellipsePoly(0, 12.9, 5.6, 1.5, 14), shade(col, -0.4), { seed: 20 + i, alpha: 0.28, layers: 3, jitter: 0.6, granulate: 0.2 });
+    dryBrush(g, sampleQuad([-1.4, 1.5], [-3, 7], [-4.4, 12], 10), shade(col, -0.5), { seed: i, hairs: 2, spread: 0.6, alpha: 0.45, width: 0.35, gaps: 0.2 });
+    dryBrush(g, sampleQuad([1.4, 1.5], [3, 7], [4.4, 12], 10), shade(col, -0.5), { seed: i + 3, hairs: 2, spread: 0.6, alpha: 0.45, width: 0.35, gaps: 0.2 });
+    inkLine(g, o, { seed: 30 + i, width: 0.95, lose: 0.22 });
+    wash(g, ellipsePoly(0, 14.7, 1.4, 1.3, 10), '#f2c94c', { seed: 40 + i, alpha: 0.5, layers: 3, jitter: 0.3, granulate: 0 });
+  }));
+  const bud = makeSprite(12, 14, 6, 2, density, (g) => {
+    const o = [...sampleQuad([0, 0], [-4.5, 5], [0, 10], 8), ...sampleQuad([0, 10], [4.5, 5], [0, 0], 8).slice(1, -1)];
+    wash(g, o, '#a9cf7f', { seed: 51, alpha: 0.32, jitter: 0.6, lift: [-1.3, 3.5, 0.8, 2], shadow: [1.8, 6, 1.6, 3] });
+    inkLine(g, o, { seed: 52, width: 0.85, lose: 0.25 });
+  });
+  const leaves = [0, 1, 2].map((i) => makeSprite(24, 16, 1, 8, density, (g) => {
+    const o = leafPoly(20, 5.6, 10);
+    const col = ['#6f9f55', '#5f9150', '#7ba760'][i];
+    wash(g, o, col, { seed: 60 + i, alpha: 0.46, layers: 6, jitter: 1, granulate: 0.5, shadow: [11, 3, 9, 2.6], lift: [8, -2, 4, 1] });
+    dryBrush(g, sampleQuad([1, 0], [10, -0.8], [19, 0], 14), shade(col, -0.5), { seed: 70 + i, hairs: 2, spread: 0.4, alpha: 0.5, width: 0.4, gaps: 0.1 });
+    for (let k = 0; k < 3; k++) {
+      const x = 5 + k * 4.5;
+      dryBrush(g, sampleQuad([x, -0.3], [x + 1.5, -1.5], [x + 3, -2.8], 4), shade(col, -0.4), { seed: 80 + k, hairs: 1, alpha: 0.35, width: 0.3, gaps: 0 });
+    }
+    inkLine(g, o, { seed: 90 + i, width: 0.85, lose: 0.28 });
+  }));
+  const nibbler = makeSprite(18, 16, 9, 13, density, (g) => {
+    const o = ellipsePoly(0, -5, 6.6, 5, 30);
+    wash(g, o, '#a3cf74', { seed: 101, alpha: 0.3, layers: 6, jitter: 0.9, granulate: 0.7, lift: [-2.4, -7.6, 2.4, 1.3], shadow: [0.5, -1.6, 5.6, 2.2] });
+    for (const x of [-3, -0.4]) {
+      const arc = [];
+      for (let a = -0.9; a <= 0.9; a += 0.15) arc.push([x + Math.cos(a) * 4.2, -5 + Math.sin(a) * 4.2]);
+      dryBrush(g, arc, '#4f7a3a', { seed: 110 + x, hairs: 2, spread: 0.4, alpha: 0.4, width: 0.35, gaps: 0.15 });
+    }
+    inkLine(g, o, { seed: 120, width: 1.05, lose: 0.18 });
+  });
+  return { bells, bud, leaves, nibbler };
+}
+
+// Jar outline as a polygon (same geometry as jarPath).
+function jarPoly(o) {
+  const nl = (W - NECKW) / 2 - o, nr = W - (W - NECKW) / 2 + o;
+  const top = -NECK - o, r = 50 + o, rb = 30 + o;
+  const pts = [];
+  const line = (a, b, n) => { for (let i = 0; i < n; i++) pts.push([a[0] + (b[0] - a[0]) * (i / n), a[1] + (b[1] - a[1]) * (i / n)]); };
+  line([nl, top], [nr, top], 10);
+  line([nr, top], [nr, -4], 3);
+  pts.push(...sampleQuad([nr, -4], [W + o, -4 - o * 0.3], [W + o, r], 8));
+  line([W + o, r], [W + o, H + o - rb], 24);
+  pts.push(...sampleQuad([W + o, H + o - rb], [W + o, H + o], [W + o - rb, H + o], 6));
+  line([W + o - rb, H + o], [-o + rb, H + o], 16);
+  pts.push(...sampleQuad([-o + rb, H + o], [-o, H + o], [-o, H + o - rb], 6));
+  line([-o, H + o - rb], [-o, r], 24);
+  pts.push(...sampleQuad([-o, r], [-o, -4 - o * 0.3], [nl, -4], 8));
+  line([nl, -4], [nl, top], 3);
+  return pts;
+}
+
+const TAG = (() => {
+  const nl = (W - NECKW) / 2;
+  const bx = W - nl + GLASS - 6, by = -NECK * 0.45;
+  return { bx, by, x: bx + 10, y: by + 18, rot: 0.22 };
+})();
+
+function buildJar(density) {
+  const x0 = -GLASS - 16, y0 = -NECK - CORK - 16;
+  const wU = W + GLASS * 2 + 60, hU = H + NECK + CORK + GLASS + 30;
+  return makeSprite(wU, hU, -x0, -y0, density, (g) => {
+    const r = prng(77);
+    // glass body: translucent washes along the walls
+    for (let i = 0; i < 7; i++) {
+      g.save();
+      g.translate((r() - 0.5) * 1.6, (r() - 0.5) * 1.6);
+      polyPath(g, jarPoly(GLASS * (0.35 + r() * 0.3)));
+      g.lineWidth = GLASS * (0.5 + r() * 0.6);
+      g.strokeStyle = rgba('#bfe2d6', 0.11);
+      g.stroke();
+      g.restore();
+    }
+    // pigment pooling on the inner and outer edges
+    for (const [o, col, a, w] of [[0, '#6fa898', 0.25, 1.4], [GLASS, '#5f9384', 0.22, 1.8]]) {
+      for (let i = 0; i < 2; i++) {
+        polyPath(g, wobble(jarPoly(o), 1.2, r));
+        g.lineWidth = w - i * 0.6;
+        g.strokeStyle = rgba(col, a);
+        g.stroke();
+      }
+    }
+    inkLine(g, jarPoly(GLASS), { seed: 5, width: 1.6, lose: 0.24, alpha: 0.8 });
+    inkLine(g, jarPoly(0), { seed: 6, width: 0.8, lose: 0.45, alpha: 0.35 });
+    // thick glass base
+    const base = [];
+    for (let i = 0; i <= 20; i++) base.push([18 + (W - 36) * (i / 20), H + 1 + Math.sin((i / 20) * Math.PI) * 2]);
+    for (let i = 20; i >= 0; i--) base.push([18 + (W - 36) * (i / 20), H + GLASS - 2]);
+    wash(g, base, '#cfe6dc', { seed: 9, alpha: 0.22, layers: 3, jitter: 0.8, granulate: 0.2 });
+    // dry-brush highlights: long left stroke, short right ones, the shoulder
+    dryBrush(g, sampleQuad([-1, 66], [-3, 190], [-1, 300], 40), '#ffffff', { seed: 11, hairs: 7, spread: 4, alpha: 0.75, width: 0.7, gaps: 0.08 });
+    dryBrush(g, sampleQuad([-1, 314], [-1.5, 326], [-1, 338], 6), '#ffffff', { seed: 12, hairs: 4, spread: 2.4, alpha: 0.7, width: 0.6, gaps: 0.05 });
+    dryBrush(g, sampleQuad([W + 2, 92], [W + 3, 140], [W + 2, 186], 16), '#ffffff', { seed: 13, hairs: 3, spread: 1.6, alpha: 0.45, width: 0.5, gaps: 0.15 });
+    dryBrush(g, sampleQuad([14, 12], [28, -3], [58, -4], 16), '#ffffff', { seed: 14, hairs: 4, spread: 2.4, alpha: 0.7, width: 0.6, gaps: 0.1 });
+    // lip of the neck
+    const nl = (W - NECKW) / 2;
+    const lip = ellipsePoly(W / 2, -NECK - GLASS + 0.5, NECKW / 2 + GLASS + 4, 4.5, 40);
+    wash(g, lip, '#d4ece3', { seed: 15, alpha: 0.35, layers: 3, jitter: 0.6, granulate: 0.1 });
+    inkLine(g, lip, { seed: 16, width: 1.1, lose: 0.3, alpha: 0.7 });
+    // cork: a little cylinder with a lighter top face
+    const cx0 = nl + 6, cx1 = nl + NECKW - 6, cyTop = -NECK - CORK + 2, cyBot = -NECK + 4;
+    const cmx = (cx0 + cx1) / 2, crx = (cx1 - cx0) / 2, cry = 5;
+    const body = [];
+    body.push([cx0, cyTop]);
+    for (let i = 0; i <= 6; i++) body.push([cx0, cyTop + (cyBot - cyTop) * (i / 6)]);
+    for (let i = 0; i <= 20; i++) { const a = Math.PI - (i / 20) * Math.PI; body.push([cmx + Math.cos(a) * crx, cyBot + Math.sin(a) * cry]); }
+    for (let i = 6; i >= 0; i--) body.push([cx1, cyTop + (cyBot - cyTop) * (i / 6)]);
+    wash(g, body, '#c99462', { seed: 17, alpha: 0.4, layers: 6, jitter: 1.2, granulate: 1.4, shadow: [cmx + crx * 0.55, (cyTop + cyBot) / 2 + 3, crx * 0.45, 12] });
+    const top = ellipsePoly(cmx, cyTop, crx, cry, 36);
+    wash(g, top, '#e3bb8a', { seed: 27, alpha: 0.5, layers: 4, jitter: 0.8, granulate: 1.6, lift: [cmx - crx * 0.3, cyTop - 1, crx * 0.35, 1.6] });
+    for (let i = 0; i < 70; i++) {
+      g.fillStyle = rgba('#7a4f2a', 0.22 + r() * 0.3);
+      const onTop = r() < 0.35;
+      const x = cx0 + 4 + r() * (cx1 - cx0 - 8);
+      const y = onTop ? cyTop + (r() - 0.5) * cry * 1.4 : cyTop + cry + 2 + r() * (cyBot - cyTop - 2);
+      blob(g, x, y, 0.5 + r() * 1.1, 0.4 + r() * 0.7, r() * 3);
+      g.fill();
+    }
+    inkLine(g, body, { seed: 18, width: 1.25, lose: 0.2 });
+    inkLine(g, top, { seed: 28, width: 1, lose: 0.3 });
+    // twine around the neck, bow and tag
+    const ty = TAG.by;
+    for (const dy of [-1.6, 1.6]) {
+      const tw = sampleQuad([nl - GLASS, ty + dy], [W / 2, ty + dy + 3], [W - nl + GLASS, ty + dy], 30);
+      dryBrush(g, tw, '#9a6a40', { seed: 19 + dy, hairs: 3, spread: 1.4, alpha: 0.9, width: 0.6, gaps: 0.03 });
+      inkLine(g, tw, { closed: false, seed: 20 + dy, width: 0.5, lose: 0.4, alpha: 0.6 });
+    }
+    for (const sgn of [-1, 1]) {
+      const loop = ellipsePoly(TAG.bx + sgn * 5, TAG.by - 2, 5, 2.6, 16).map(([x, y]) => {
+        const dx = x - (TAG.bx + sgn * 5), dy = y - (TAG.by - 2), c = Math.cos(sgn * 0.4), sn = Math.sin(sgn * 0.4);
+        return [TAG.bx + sgn * 5 + dx * c - dy * sn, TAG.by - 2 + dx * sn + dy * c];
+      });
+      inkLine(g, loop, { seed: 21 + sgn, width: 1.6, lose: 0.1, color: '#8a5a33', alpha: 0.95 });
+    }
+    inkLine(g, sampleQuad([TAG.bx, TAG.by], [TAG.bx + 4, TAG.by + 10], [TAG.x, TAG.y], 8), { closed: false, seed: 23, width: 0.9, lose: 0.1 });
+    g.save();
+    g.translate(TAG.x, TAG.y);
+    g.rotate(TAG.rot);
+    const tag = [[-6, 0], [6, 0], [10, 6], [10, 28], [-10, 28], [-10, 6]];
+    const tagPts = [];
+    for (let i = 0; i < tag.length; i++) {
+      const a = tag[i], b = tag[(i + 1) % tag.length];
+      for (let k = 0; k < 4; k++) tagPts.push([a[0] + (b[0] - a[0]) * (k / 4), a[1] + (b[1] - a[1]) * (k / 4)]);
+    }
+    wash(g, tagPts, '#f1e2c4', { seed: 24, alpha: 0.5, layers: 4, jitter: 0.5, granulate: 0.6, shadow: [6, 22, 6, 7] });
+    inkLine(g, tagPts, { seed: 25, width: 0.9, lose: 0.2 });
+    inkLine(g, ellipsePoly(0, 4.5, 1.6, 1.6, 10), { seed: 26, width: 0.7, lose: 0 });
+    g.restore();
+  });
+}
+
+// Out-of-focus houseplant leaves in the foreground (only where there is room beside the jar).
+function buildForeground(view) {
+  const J = jarScreen(view);
+  const left = J.x0;
+  if (left < 110) return null;
+  const dpr = view.dpr;
+  const wCss = Math.min(260, left + 40), hCss = 300;
+  const c = makeCanvas(wCss * dpr, hCss * dpr);
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const r = prng(303);
+  const leaves = [[-10, 250, -0.9, 120], [30, 300, -1.25, 140], [-20, 180, -0.6, 90], [60, 310, -1.5, 100]];
+  for (const [x, y, ang, len] of leaves) {
+    const o = leafPoly(len, len * 0.32, 14).map(([px, py]) => [x + px * Math.cos(ang) - py * Math.sin(ang), y + px * Math.sin(ang) + py * Math.cos(ang)]);
+    wash(g, o, ['#4f7a48', '#5d8a52', '#46703f'][Math.floor(r() * 3)], { seed: Math.floor(r() * 1000), alpha: 0.4, layers: 4, jitter: 3, granulate: 0.1 });
+  }
+  const soft = softCopy(c, 3.5 * dpr, 12);
+  return { c: soft, x: 0, y: J.bottom - 260, w: wCss, h: hCss };
 }
 
 // ---------- main draw ----------
@@ -1105,6 +1232,7 @@ const motes = Array.from({ length: 22 }, (_, i) => ({ x: hash(i * 3), y: hash(i 
 
 export function draw(ctx, s, view, dt, now) {
   if (!cache || cache.key !== view.key + ':' + view.dpr) buildCache(view);
+  SP = cache.sprites;
   stepFx(dt);
   const { scale, ox, oy, cssW, cssH, dpr } = view;
   const t = now / 1000;
@@ -1150,13 +1278,49 @@ export function draw(ctx, s, view, dt, now) {
   ctx.fillStyle = dry;
   ctx.fillRect(0, SOIL_Y, W, 5);
   for (const p of s.plants) if (p.k !== 'mushroom') drawRoots(ctx, p);
-  drawLitter(ctx, s);
 
-  // plants: tall bells behind, mushrooms, then moss in front
+  // the soil surface seen slightly from above, so plants can stand in rows
+  ctx.beginPath();
+  ctx.moveTo(0, SOIL_Y + 0.5);
+  ctx.lineTo(0, SOIL_Y - 7);
+  for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, SOIL_Y - 10 + Math.sin(x) * 1.5, x + 30, SOIL_Y - 7);
+  ctx.lineTo(W, SOIL_Y + 0.5);
+  ctx.closePath();
+  ctx.fillStyle = '#7d5a42';
+  ctx.fill();
+  ctx.fillStyle = wet;
+  ctx.fill();
+
+  // depth: a back row (smaller, raised, hazed) and a front row
+  const back = (p) => hash(p.id * 13 + 7) < 0.4;
   const glows = [];
-  for (const p of s.plants) if (p.k === 'flower') { const g = drawGlowbell(ctx, p, t, night); if (p.bloom) glows.push([g.x, g.y, 26, hexRgb(g.col), 0.55]); }
+  const inRow = (p, fn) => {
+    if (!back(p)) return fn();
+    ctx.save();
+    ctx.translate(p.x, SOIL_Y - 6);
+    ctx.scale(0.84, 0.84);
+    ctx.translate(-p.x, -SOIL_Y);
+    const r = fn();
+    ctx.restore();
+    if (r) { r.x = p.x + (r.x - p.x) * 0.84; r.y = SOIL_Y - 6 + (r.y - SOIL_Y) * 0.84; }
+    return r;
+  };
+  const drawPlant = (p) => {
+    if (p.k === 'flower') { const g = inRow(p, () => drawGlowbell(ctx, p, t, night)); if (p.bloom) glows.push([g.x, g.y, 26, hexRgb(g.col), 0.55]); }
+    else if (p.k === 'grass') inRow(p, () => drawMoss(ctx, p, t));
+  };
+  for (const p of s.plants) if (p.k === 'flower' && back(p)) drawPlant(p);
+  for (const p of s.plants) if (p.k === 'grass' && back(p)) drawPlant(p);
+  // aerial perspective: a thin veil of humid air over the back row
+  const veil = ctx.createLinearGradient(0, SOIL_Y - 200, 0, SOIL_Y);
+  veil.addColorStop(0, `rgba(228,238,230,${0.05 + 0.18 * (1 - night)})`);
+  veil.addColorStop(1, `rgba(228,238,230,${0.12 + 0.3 * (1 - night)})`);
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, SOIL_Y - 200, W, 200);
+  drawLitter(ctx, s);
+  for (const p of s.plants) if (p.k === 'flower' && !back(p)) drawPlant(p);
   for (const p of s.plants) if (p.k === 'mushroom') { const g = drawMushroom(ctx, p, night); glows.push([g.x, g.y, 16, '150,235,215', 0.35]); }
-  for (const p of s.plants) if (p.k === 'grass') drawMoss(ctx, p, t);
+  for (const p of s.plants) if (p.k === 'grass' && !back(p)) drawPlant(p);
   for (const b of s.bugs) drawCritter(ctx, b, t, night > 0.5);
   for (const p of fx) drawFx(ctx, p);
 
@@ -1187,8 +1351,10 @@ export function draw(ctx, s, view, dt, now) {
     const tod = (s.time % DAY_LEN) / DAY_LEN;
     const shift = (tod - 0.5) * 160;
     const bg = ctx.createLinearGradient(0, -NECK, 0, SOIL_Y);
-    bg.addColorStop(0, `rgba(255,236,190,${0.32 * (L - 0.15)})`);
-    bg.addColorStop(1, 'rgba(255,236,190,0)');
+    const warm = gradeOf(s).sunset;
+    const beam = warm > 0.05 ? '255,190,140' : '255,236,190';
+    bg.addColorStop(0, `rgba(${beam},${(0.32 + warm * 0.3) * (L - 0.15)})`);
+    bg.addColorStop(1, `rgba(${beam},0)`);
     ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.moveTo(-40 + shift, -NECK); ctx.lineTo(110 + shift, -NECK); ctx.lineTo(250 + shift * 0.4, SOIL_Y); ctx.lineTo(60 + shift * 0.4, SOIL_Y);
@@ -1224,6 +1390,28 @@ export function draw(ctx, s, view, dt, now) {
     ctx.fillStyle = '#fff6d8';
     blob(ctx, cd.x, cd.y, 1.2 * cd.s, 2.4 * cd.s); ctx.fill();
   }
+  // colour script: golden hour and pink dawn wash over the whole scene
+  const gr = gradeOf(s);
+  if (gr.sunset > 0.01 || gr.dawn > 0.01) {
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = gr.sunset > gr.dawn ? lerpColor('#ffffff', '#f1c09c', gr.sunset) : lerpColor('#ffffff', '#f7dfe0', gr.dawn);
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = gr.sunset > gr.dawn ? `rgba(255,150,90,${gr.sunset * 0.14})` : `rgba(255,190,205,${gr.dawn * 0.12})`;
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  // out-of-focus foreground leaves
+  if (cache.fore) {
+    const f = cache.fore;
+    ctx.globalAlpha = 0.92 - night * 0.3;
+    ctx.drawImage(f.c, f.x, f.y, f.w, f.h);
+    ctx.globalAlpha = 1;
+    if (night > 0.01) {
+      ctx.globalCompositeOperation = 'source-atop';
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
   // vignette
   const vg = ctx.createRadialGradient(cssW / 2, cssH * 0.45, Math.min(cssW, cssH) * 0.35, cssW / 2, cssH * 0.45, Math.max(cssW, cssH) * 0.75);
   vg.addColorStop(0, 'rgba(40,24,16,0)');
@@ -1232,9 +1420,17 @@ export function draw(ctx, s, view, dt, now) {
   ctx.fillRect(0, 0, cssW, cssH);
   // paper grain over everything
   ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.45;
   ctx.fillStyle = ctx.createPattern(cache.grain, 'repeat');
   ctx.fillRect(0, 0, cssW, cssH);
+  ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+}
+
+function gradeOf(s) {
+  const tod = (s.time % DAY_LEN) / DAY_LEN;
+  const bump = (c, w) => Math.max(0, 1 - ((tod - c) / w) ** 2);
+  return { sunset: bump(0.79, 0.07), dawn: bump(0.2, 0.06) };
 }
 
 function hexRgb(h) {
@@ -1252,6 +1448,9 @@ export function drawIcon(canvas, kind, locked) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, size, size);
   const t = 1.3;
+  if (!iconSprites) iconSprites = buildSprites(7);
+  const prevSP = SP;
+  SP = iconSprites;
   g.save();
   if (kind === 'water') {
     wateringCan(g);
@@ -1274,6 +1473,7 @@ export function drawIcon(canvas, kind, locked) {
     else drawFirefly(g, b, t, true);
   }
   g.restore();
+  SP = prevSP;
   if (locked) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-atop';

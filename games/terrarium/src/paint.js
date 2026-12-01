@@ -1,3 +1,9 @@
+// ART DIRECTION (applies to everything painted with this toolkit)
+//  - One key light: the window, upper left, warm (#ffe9c4). Shadows are cool violet, never black.
+//  - Ink is sepia tinted toward each material; edges facing the light are lost, shadow edges found.
+//  - Hard edges where the eye should go (jar, critters), soft wet-in-wet edges in the distance.
+//  - Limited palette per area, colour temperature does the modelling, small storytelling details.
+//
 // Watercolour toolkit: layered translucent washes with ragged edges, pigment pooling,
 // granulation, lifted highlights and "lost and found" ink lines.
 // Sprites are painted once into offscreen canvases (per screen size) and reused every frame.
@@ -156,12 +162,25 @@ export function inkLine(g, pts, o = {}) {
   g.lineCap = 'round';
   g.strokeStyle = o.color ?? INK;
   let phase = r() * 10;
+  // Light comes from the upper left: edges facing it thin out or vanish, shadow edges get heavier.
+  let cx = 0, cy = 0;
+  for (const [x, y] of pts) { cx += x; cy += y; }
+  cx /= pts.length; cy /= pts.length;
+  const useLight = o.light ?? closed;
   for (let i = 0; i < n; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
-    const s = Math.sin(phase + i * 0.45) * 0.5 + 0.5;
+    let s = Math.sin(phase + i * 0.45) * 0.5 + 0.5;
     phase += (r() - 0.5) * 0.4;
+    let k = 1;
+    if (useLight) {
+      let nx = (p[0] + q[0]) / 2 - cx, ny = (p[1] + q[1]) / 2 - cy;
+      const nl = Math.hypot(nx, ny) || 1;
+      const facing = (nx / nl) * -0.6 + (ny / nl) * -0.8; // 1 = faces the light
+      k = 1.1 - facing * 0.55;
+      if (facing > 0.55) s *= 0.6;
+    }
     if (s < lose) continue; // lost edge
-    g.lineWidth = w * (0.45 + s * 0.85);
+    g.lineWidth = w * k * (0.45 + s * 0.85);
     g.globalAlpha = (o.alpha ?? 0.9) * (0.55 + s * 0.45);
     g.beginPath();
     g.moveTo(p[0], p[1]);
@@ -231,4 +250,26 @@ export function softCopy(src, radius, steps = 10) {
     g.drawImage(src, Math.cos(a) * radius, Math.sin(a) * radius);
   }
   return c;
+}
+
+export function rectPoly(x, y, w, h, n = 6) {
+  const pts = [];
+  const edge = (ax, ay, bx, by) => { for (let i = 0; i < n; i++) pts.push([ax + (bx - ax) * (i / n), ay + (by - ay) * (i / n)]); };
+  edge(x, y, x + w, y); edge(x + w, y, x + w, y + h); edge(x + w, y + h, x, y + h); edge(x, y + h, x, y);
+  return pts;
+}
+
+export function rotatePoly(pts, cx, cy, ang, ox = 0, oy = 0) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  return pts.map(([x, y]) => [ox + cx + (x - cx) * c - (y - cy) * s, oy + cy + (x - cx) * s + (y - cy) * c]);
+}
+
+// Big soft wash for skies and walls: no granulation, wide wobble.
+export function bigWash(g, pts, color, alpha, seed, jitter = 14, layers = 4) {
+  const r = rng(seed);
+  for (let i = 0; i < layers; i++) {
+    g.fillStyle = rgba(color, alpha);
+    polyPath(g, wobble(pts, jitter * (0.6 + i * 0.3), r));
+    g.fill();
+  }
 }

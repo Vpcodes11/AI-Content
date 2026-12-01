@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Standalone HTML5 games, not part of the Next.js app.
+    "games/**",
   ]),
 ]);
 

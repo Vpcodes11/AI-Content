@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Terrarium</title>
+  <!-- YouTube Playables SDK: must load before game code. Harmless outside Playables. -->
+  <script src="https://www.youtube.com/game_api/v1"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <div class="stat" title="Dew: earned by living things, spent on new species">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z" fill="#7cc4ff"/></svg>
+        <span id="dew">0</span>
+      </div>
+      <div class="stat center"><span id="clock">☀</span> <span id="day">Day 1</span></div>
+      <div class="stat right" title="Harmony: rewards many species living together">
+        <span class="label">Harmony</span> <span id="harmony">0</span>
+        <span id="thriving"></span>
+      </div>
+      <div id="goal"></div>
+    </header>
+    <main id="stage">
+      <canvas id="jar" aria-label="Terrarium jar. Tap to place the selected item."></canvas>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </main>
+    <nav id="tools" aria-label="Tools"></nav>
+  </div>
+  <div id="modal" hidden>
+    <div class="card" role="dialog" aria-modal="true">
+      <div id="modal-body"></div>
+      <button id="modal-btn" type="button">OK</button>
+    </div>
+  </div>
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>

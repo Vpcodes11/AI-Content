@@ -1,0 +1,50 @@
+# Terrarium
+
+A cozy ecosystem sim in a jar, built for **YouTube Playables** first. It's one HTML5 codebase that can later ship to CrazyGames, Poki, Telegram and Discord through `src/platform.js`.
+
+**Why this game:** in the Playables catalog, Simulation earns about 22% of plays from only about 12% of games. Brain & Puzzle, the most crowded genre, earns about 24% of plays from about 37% of games. Terrarium is a simulation with emergent behavior, not another tycoon or puzzle clone. It's built for people who keep a game open while they watch videos.
+
+## How it plays
+- Water the soil, plant Moss, and the jar comes alive. Living things earn **dew**, which you spend on new species.
+- There are 7 species, unlocked by milestones: Moss → Glowbell → Nibbler (grazer) → Dotbeetle (hunts nibblers) → Snail (recycles leaf litter) → Firefly (pollinates at night). Mushrooms appear on their own on rich soil.
+- The jar is a closed water cycle: water evaporates, condenses on the glass at night, and drips back. Plants that die become leaf litter, and the litter feeds the soil.
+- **Harmony** rewards many species living together, not spamming one. It goes up with your thriving-day streak and is sent as the Playables score.
+- **Daily goal:** one goal per calendar day, picked only from species you've unlocked, worth +60 dew.
+- **While you were away:** when you come back, the jar catches up (capped at 20 minutes of sim time so a long absence can't wipe it) and you get dew for the time away.
+
+## Run locally
+```bash
+cd games/terrarium
+python3 -m http.server 8080   # or any static server; ES modules need http://, not file://
+# open http://localhost:8080
+```
+Number keys 1–7 select tools.
+
+## Test and build
+```bash
+node tools/sim-test.js            # sim invariants, save/load, offline, challenges
+node tools/sim-test.js --report   # + per-day balance table from a scripted player
+node tools/build.js               # dist/terrarium-playables.zip, checks Playables size/filename rules
+```
+
+## Files
+| File | What it does |
+|---|---|
+| `src/sim.js` | All game rules. Pure and deterministic (seeded RNG), no DOM. Headless tests run against it. |
+| `src/render.js` | Procedural canvas drawing (no image assets) |
+| `src/game.js` | Loop, input, HUD, saving, daily goal, offline catch-up |
+| `src/platform.js` | **Store adapter.** Saves, score, pause/resume, audio and load signals for YouTube Playables, falling back to localStorage on the plain web. Add a branch here for each new store. |
+| `src/challenges.js` | Daily goals |
+| `src/audio.js` | Synthesized sound effects (no audio files) |
+
+## Playables checklist
+- [x] SDK loaded via `<script src="https://www.youtube.com/game_api/v1">` before game code
+- [x] `firstFrameReady()` after the first draw, `gameReady()` once the player can interact
+- [x] Saves through `ytgame.game.saveData/loadData` (about 10 KB, under the 500 KiB SHOULD limit)
+- [x] `onPause`/`onResume` stop the loop and audio; respects `isAudioEnabled` and its change event
+- [x] `engagement.sendScore` with best Harmony
+- [x] Relative paths, filenames match `[A-Za-z0-9_.-]`, bundle far under 15 MiB
+- [x] Portrait and landscape layouts
+- [ ] Test inside the Playables test suite / SDK test harness before submitting
+- [ ] Localization (`ytgame.system.getLanguage()`), currently English only
+- [ ] Store art: icon and cover images for the submission form

@@ -1,6 +1,6 @@
 // Game shell: loop, input, HUD, saving, daily goal, offline catch-up.
 import * as S from './sim.js';
-import { layout, screenToWorld, draw, spawnFx } from './render.js';
+import { layout, screenToWorld, draw, spawnFx, drawIcon } from './render.js';
 import { platform } from './platform.js';
 import { sfx, unlockAudio, setAudioEnabled } from './audio.js';
 import { challengeFor, checkChallenge, todayKey, CHALLENGE_REWARD } from './challenges.js';
@@ -24,25 +24,21 @@ let emptyShown = false;
 const SIM_DT = 0.1;
 
 // ---------- sizing ----------
+// The canvas fills the screen (the scene continues behind the HUD and toolbar);
+// the jar is fitted into the #stage area between them.
 function resize() {
+  const c = canvas.getBoundingClientRect();
   const r = stage.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.max(1, Math.round(r.width * dpr));
-  canvas.height = Math.max(1, Math.round(r.height * dpr));
-  view = { ...layout(r.width, r.height), dpr };
+  canvas.width = Math.max(1, Math.round(c.width * dpr));
+  canvas.height = Math.max(1, Math.round(c.height * dpr));
+  view = { ...layout(c.width, c.height, { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }), dpr };
+  if (s) for (const k of S.TOOL_ORDER) iconState[k] = null;
 }
 new ResizeObserver(resize).observe(stage);
 
 // ---------- toolbar ----------
-const ICONS = {
-  water: '<path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z" fill="#7cc4ff"/>',
-  grass: '<path d="M6 21c1-6 0-10-2-13M12 21c0-7 1-11 3-15M17 21c0-5 2-8 4-10" stroke="#6cc46a" stroke-width="2.4" fill="none" stroke-linecap="round"/>',
-  flower: '<path d="M12 21V11" stroke="#3f8a4a" stroke-width="2"/><path d="M6 10q6-11 12 0q-3 4-6 2q-3 2-6-2z" fill="#f08bd0"/>',
-  nibbler: '<ellipse cx="12" cy="13" rx="7" ry="5" fill="#9be36a"/><circle cx="17" cy="11" r="1.4" fill="#2d4a1a"/>',
-  hunter: '<circle cx="11" cy="13" r="7" fill="#d83a2e"/><circle cx="18" cy="13" r="3.5" fill="#1a1a1a"/><circle cx="9" cy="11" r="1.4"/><circle cx="12" cy="16" r="1.4"/><path d="M11 6v14" stroke="#1a1a1a"/>',
-  snail: '<ellipse cx="12" cy="18" rx="10" ry="3" fill="#d9c7a0"/><circle cx="10" cy="12" r="6" fill="#9a6a3a"/><path d="M10 12m-3 0a3 3 0 1 1 3 3" stroke="#5e3d1d" fill="none" stroke-width="1.4"/>',
-  firefly: '<circle cx="9" cy="13" r="6" fill="#fff38a" opacity=".45"/><ellipse cx="13" cy="13" rx="6" ry="3" fill="#3a3428"/><circle cx="8" cy="13" r="2.6" fill="#fff38a"/>',
-};
+const iconState = {};
 
 const buttons = {};
 function buildToolbar() {
@@ -52,7 +48,7 @@ function buildToolbar() {
     const b = document.createElement('button');
     b.className = 'tool';
     b.type = 'button';
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span class="name"></span><span class="cost"></span>`;
+    b.innerHTML = '<canvas class="icon" aria-hidden="true"></canvas><span class="name"></span><span class="cost"></span>';
     b.addEventListener('click', () => selectTool(k));
     bar.appendChild(b);
     buttons[k] = b;
@@ -79,7 +75,11 @@ function updateToolbar() {
     b.classList.toggle('locked', !unlocked);
     b.classList.toggle('selected', tool === k);
     b.classList.toggle('poor', unlocked && !S.canAfford(s, k));
-    b.querySelector('.name').textContent = unlocked ? sp.name : '???';
+    if (iconState[k] !== unlocked) {
+      iconState[k] = unlocked;
+      drawIcon(b.querySelector('canvas'), k, !unlocked);
+    }
+    b.querySelector('.name').textContent = unlocked ? sp.short || sp.name : '???';
     b.querySelector('.cost').textContent = k === 'water' ? `${s.can}/5` : unlocked ? `${sp.cost}` : '';
     b.setAttribute('aria-label', unlocked ? `${sp.name}${k === 'water' ? '' : `, costs ${sp.cost} dew`}` : `Locked: ${S.UNLOCK_HINTS[k]}`);
     b.setAttribute('aria-pressed', String(tool === k));
@@ -91,13 +91,12 @@ function updateHud() {
   $('dew').textContent = Math.floor(s.dew);
   const night = S.isNight(s);
   $('day').textContent = `Day ${S.dayNumber(s)}`;
-  $('clock').textContent = night ? '☾' : '☀';
+  $('clock').classList.toggle('moon', night);
   $('harmony').textContent = s.harmony;
-  $('thriving').textContent = s.thriving > 0 ? `${s.thriving}-day streak` : '';
+  $('thriving').textContent = s.thriving > 0 ? `${s.thriving}-day thriving streak` : '';
   const d = s.daily;
-  const el = $('goal');
-  el.textContent = d.done ? `✓ Daily goal done (+${CHALLENGE_REWARD} dew)` : `Daily goal: ${d.goal.text}`;
-  el.classList.toggle('done', d.done);
+  $('goal-text').textContent = d.done ? `Today's goal is done (+${CHALLENGE_REWARD} dew)` : `Today: ${d.goal.text}`;
+  $('goal').classList.toggle('done', d.done);
   updateToolbar();
 }
 

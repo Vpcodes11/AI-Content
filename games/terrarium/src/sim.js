@@ -2,8 +2,8 @@
 // Pure logic, no DOM. Deterministic for a given seed + inputs (uses its own RNG).
 
 export const W = 360;          // jar interior width (world units)
-export const H = 560;          // jar interior height
-export const SOIL_Y = 440;     // soil surface
+export const H = 500;          // jar interior height
+export const SOIL_Y = 380;     // soil surface
 export const NCOL = 36;        // soil columns
 export const COLW = W / NCOL;
 export const DAY_LEN = 240;    // seconds per in-game day (4 real minutes)
@@ -13,9 +13,9 @@ export const SAVE_VERSION = 1;
 export const SPECIES = {
   water:    { name: 'Water',     cost: 0,  kind: 'tool' },
   grass:    { name: 'Moss',      cost: 5,  kind: 'plant', weight: 10, hint: 'Grows from water + light. Spreads on its own.' },
-  flower:   { name: 'Glowbell',  cost: 12, kind: 'plant', weight: 15, hint: 'Blooms, then drops seeds. Fireflies speed it up.' },
+  flower:   { name: 'Glowbell',  short: 'Bell', cost: 12, kind: 'plant', weight: 15, hint: 'Blooms, then drops seeds. Fireflies speed it up.' },
   nibbler:  { name: 'Nibbler',   cost: 15, kind: 'bug',   weight: 15, hint: 'Eats plants. Multiplies fast.' },
-  hunter:   { name: 'Dotbeetle', cost: 30, kind: 'bug',   weight: 25, hint: 'Hunts nibblers.' },
+  hunter:   { name: 'Dotbeetle', short: 'Beetle', cost: 30, kind: 'bug',   weight: 25, hint: 'Hunts nibblers.' },
   snail:    { name: 'Snail',     cost: 25, kind: 'bug',   weight: 20, hint: 'Eats leaf litter, turns it back into soil food.' },
   firefly:  { name: 'Firefly',   cost: 40, kind: 'bug',   weight: 30, hint: 'Glows at night and pollinates Glowbells.' },
   mushroom: { name: 'Mushroom',  cost: null, kind: 'plant', weight: 15, hint: 'Pops up on rich soil at night.' },

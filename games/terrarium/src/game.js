@@ -4,6 +4,7 @@ import { layout, screenToWorld, draw, spawnFx, drawIcon } from './render.js';
 import { platform } from './platform.js';
 import { sfx, unlockAudio, setAudioEnabled, setMusic, setNight } from './audio.js';
 import { challengeFor, checkChallenge, todayKey, CHALLENGE_REWARD } from './challenges.js';
+import { CHAPTERS, initStory, letterWaiting, openLetter, checkStory, activeRequest, nextChapter, memoryFor, requestProgress } from './story.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('jar');
@@ -96,18 +97,92 @@ function updateHud() {
   $('harmony').textContent = s.harmony;
   $('thriving').textContent = s.thriving > 0 ? `${s.thriving}-day thriving streak` : '';
   const d = s.daily;
-  $('goal-text').textContent = d.done ? `Today's goal is done (+${CHALLENGE_REWARD} dew)` : `Today: ${d.goal.text}`;
-  $('goal').classList.toggle('done', d.done);
+  $('goal-text').textContent = storyLine();
+  $('daily').textContent = d.done ? `Daily goal done (+${CHALLENGE_REWARD} dew)` : `Daily: ${d.goal.text}`;
+  $('goal').classList.toggle('done', false);
+  const waiting = letterWaiting(s, todayKey());
+  $('letters-badge').hidden = !waiting;
+  $('letters-btn').classList.toggle('waiting', waiting);
   updateToolbar();
 }
 
 let toastTimer = 0;
-function toast(msg) {
+function toast(msg, ms = 2600) {
   const el = $('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// ---------- story ----------
+const esc = (t) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function storyLine() {
+  const ch = activeRequest(s);
+  if (ch) { const pr = requestProgress(s); return `${ch.from} asks: ${ch.request.text}${pr ? ` (${pr})` : ''}`; }
+  if (letterWaiting(s, todayKey())) return `A letter has arrived. Tap the envelope.`;
+  if (nextChapter(s)) return 'Mr. Pell brings the next letter tomorrow morning';
+  return 'Keep the light on, jar keeper';
+}
+
+function letterHTML(ch, fresh) {
+  const paras = ch.body.map((t, i) => (t ? `<p${i === 0 ? ' class="salutation"' : ''}>${esc(t)}</p>` : '')).join('');
+  const ask = ch.request
+    ? `<div class="ask">${esc(ch.from)} asks: <b>${esc(ch.request.text)}</b> &nbsp;(+${ch.reward} dew)</div>`
+    : fresh ? `<div class="ask">Tucked in the envelope: <b>${ch.reward} dew</b></div>` : '';
+  return `<article class="letter"><span class="stamp" aria-hidden="true"></span><div class="meta"><span class="from">From ${esc(ch.from)}</span><span class="date">${esc(ch.date)}</span></div><h2>${esc(ch.title)}</h2>${paras}<div class="sign">${esc(ch.sign)}</div>${ask}</article>`;
+}
+
+function readNewLetter() {
+  const ch = openLetter(s, todayKey());
+  sfx('letter');
+  modal(letterHTML(ch, true), ch.request ? 'Fold the letter' : 'Keep it close', () => {
+    save();
+    if (!ch.request && nextChapter(s)) toast('Mr. Pell will bring the next letter tomorrow morning.', 4000);
+    if (!nextChapter(s) && !ch.request) toast('That was the last letter. The jar is yours, keeper.', 5000);
+  });
+  updateHud();
+}
+
+function showBundle() {
+  const st = initStory(s);
+  const items = st.read.map((id, i) => {
+    const ch = CHAPTERS.find((x) => x.id === id);
+    return `<li><button type="button" data-letter="${id}"><span class="num">${i + 1}</span>${esc(ch.title)}</button></li>`;
+  }).join('');
+  const status = storyLine();
+  modal(`<h2>Letters</h2><p class="status">${esc(status)}</p><ul class="bundle">${items}</ul>`, 'Close');
+}
+
+$('modal-body').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-letter]');
+  if (!btn) return;
+  const ch = CHAPTERS.find((x) => x.id === btn.dataset.letter);
+  if (ch) modal(letterHTML(ch, false), 'Back to the bundle', showBundle);
+});
+
+$('letters-btn').addEventListener('click', () => {
+  unlockAudio();
+  if (letterWaiting(s, todayKey())) readNewLetter();
+  else showBundle();
+});
+
+let letterAnnounced = false;
+function tickStory() {
+  const today = todayKey();
+  const done = checkStory(s, today);
+  if (done) {
+    sfx('goal');
+    toast(`${done.from}'s request is done. +${done.reward} dew`, 3500);
+    save();
+  }
+  const waiting = letterWaiting(s, today);
+  if (waiting && !letterAnnounced && $('modal').hidden) {
+    letterAnnounced = true;
+    setTimeout(() => { sfx('letter'); toast('A letter has arrived from across the valley.', 4000); }, done ? 3600 : 0);
+  }
+  if (!waiting) letterAnnounced = false;
 }
 
 function modal(html, buttonText, onClose) {
@@ -130,11 +205,14 @@ function handleEvents() {
       case 'water': sfx('water'); break;
       case 'place': sfx('place'); break;
       case 'bloom': sfx('bloom'); break;
-      case 'unlock':
+      case 'unlock': {
         sfx('unlock');
-        toast(`New: ${S.SPECIES[e.k].name}! ${S.SPECIES[e.k].hint}`);
+        const note = memoryFor(s, e.k);
+        toast(`New: ${S.SPECIES[e.k].name}! ${S.SPECIES[e.k].hint}`, 3500);
+        if (note) setTimeout(() => toast(note, 7000), 3600);
         save();
         break;
+      }
       case 'day':
         if (e.thriving > 1) toast(`Day ${e.day}: thriving ${e.thriving} days in a row`);
         break;
@@ -228,6 +306,7 @@ function frame(now) {
   if (hudTimer > 0.25) {
     hudTimer = 0;
     checkDaily();
+    tickStory();
     updateHud();
     reportScore(false);
   }
@@ -284,8 +363,9 @@ async function boot() {
     }
   } else {
     s = S.createWorld((Date.now() & 0x7fffffff) ^ 0x5eed);
-    welcome = '<h2>Terrarium</h2><p>A tiny world in a jar. Water it, add life, and keep it in balance.</p><ul><li>Tap the soil to water it</li><li>Living things earn you <b>dew</b>: spend it on new species</li><li>Too many grazers? Bring in a hunter</li></ul>';
   }
+  initStory(s);
+  const firstRun = !loaded;
   refreshDaily();
   buildToolbar();
   if (s.music === undefined) s.music = true;
@@ -301,7 +381,17 @@ async function boot() {
   platform.onResume(resume);
   window.addEventListener('pagehide', () => save());
 
-  if (welcome) modal(welcome, loaded ? 'Back to the jar' : 'Start', () => save());
+  if (firstRun) {
+    readNewLetter();
+    $('modal-btn').onclick = () => {
+      $('modal').hidden = true;
+      unlockAudio();
+      save();
+      toast('Tap the soil to water it. Living things earn dew to spend on new life.', 5000);
+    };
+  } else if (welcome) {
+    modal(welcome, 'Back to the jar', () => save());
+  }
   rafId = requestAnimationFrame(frame);
   platform.gameReady();
 }

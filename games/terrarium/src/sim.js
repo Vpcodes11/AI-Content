@@ -54,6 +54,7 @@ export function rand(s) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 const ROOT = 0.1; // plants keep their roots: grazers can't eat below this
+const GRAZE_FLOOR = 0.32; // nibblers leave enough leaf for the plant to keep growing and spreading
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const colOf = (x) => clamp(Math.floor(x / COLW), 0, NCOL - 1);
 
@@ -137,6 +138,7 @@ function addBug(s, k, x, y, energy = 1.0) {
   };
   s.bugs.push(b);
   s.stats.born++;
+  if (k === 'nibbler') s.stats.nibBorn = (s.stats.nibBorn || 0) + 1;
   return b;
 }
 
@@ -318,7 +320,7 @@ function stepPlants(s, dt, L, night) {
       emit(s, { t: 'bloom', x: p.x });
     }
     p.seedT += dt;
-    if (p.k === 'grass' && p.size > 0.7 && p.seedT > 35) {
+    if (p.k === 'grass' && p.size > 0.5 && p.seedT > 35) {
       p.seedT = 0;
       if (rand(s) < 0.45) {
         const nx = p.x + (rand(s) < 0.5 ? -1 : 1) * COLW * (1 + Math.floor(rand(s) * 2));
@@ -368,16 +370,16 @@ function stepBugs(s, dt, night) {
 
     if (b.k === 'nibbler') {
       let p = plantsById.get(b.tgt);
-      if (!p || p.size <= ROOT || rand(s) < 0.002) {
+      if (!p || p.size <= GRAZE_FLOOR || rand(s) < 0.002) {
         // prefers moss; only turns to Glowbells when no moss is worth eating
-        p = nearestPlant(s, b, (q) => q.k === 'grass' && q.size > 0.25) ||
-            nearestPlant(s, b, (q) => q.k === 'flower' && q.size > 0.25);
+        p = nearestPlant(s, b, (q) => q.k === 'grass' && q.size > GRAZE_FLOOR + 0.12) ||
+            nearestPlant(s, b, (q) => q.k === 'flower' && q.size > GRAZE_FLOOR + 0.12);
         b.tgt = p ? p.id : 0;
       }
       if (p) {
         const dx = p.x - b.x;
         if (Math.abs(dx) < 4) {
-          const bite = Math.max(0, Math.min(p.size - ROOT, 0.025 * dt));
+          const bite = Math.max(0, Math.min(p.size - GRAZE_FLOOR, 0.025 * dt));
           p.size -= bite;
           b.energy += bite * 2.4;
           b.eat = 1;
@@ -429,6 +431,7 @@ function stepBugs(s, dt, night) {
           const take = Math.min(col.d, 0.03 * dt);
           col.d -= take;
           col.n = Math.min(1.2, col.n + take * 0.7);
+          s.stats.recycled = (s.stats.recycled || 0) + take;
           b.energy += take * 1.5;
           b.eat = 1;
         } else {

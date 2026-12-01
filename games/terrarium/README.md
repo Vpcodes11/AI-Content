@@ -12,6 +12,14 @@ A cozy ecosystem sim in a jar, built for **YouTube Playables** first. It's one H
 - **Daily goal:** one goal per calendar day, picked only from species you've unlocked, worth +60 dew.
 - **While you were away:** when you come back, the jar catches up (capped at 20 minutes of sim time so a long absence can't wipe it) and you get dew for the time away.
 
+## The story: "The Jar Keeper's Letters"
+Your grandmother Wren left a bundle of letters with the village postman before she moved away. They arrive one at a time. Each letter tells part of her life through the jar's species and asks you to grow something. The mystery is why she left, and who keeps a lamp lit in the cottage across the valley.
+
+- 14 letters. The first 4 come back to back in the first session; after that the postman comes each morning (one per real calendar day), and each letter's request must be done before the next can come. A full playthrough takes about 11 days.
+- Arc: inheritance → her life (moss, Glowbells, Tomas) → the reveal (she is forgetting; she lives at Larkspur House, the cottage you see from the window) → a bad-day letter → the nurse's letters → the visit → a bittersweet, hopeful ending where you become the jar keeper.
+- Notes "found in the soil" the first time each species appears.
+- Content and rules live in `src/story.js`; `node tools/story-test.js` plays the whole story with a scripted player to prove every request can be completed.
+
 ## Run locally
 ```bash
 cd games/terrarium
@@ -36,6 +44,7 @@ node tools/build.js               # dist/terrarium-playables.zip, checks Playabl
 | `src/scene.js` | The painted room (wallpaper, window view, curtains, sill, props), day and night versions |
 | `src/game.js` | Loop, input, HUD, saving, daily goal, offline catch-up |
 | `src/platform.js` | **Store adapter.** Saves, score, pause/resume, audio and load signals for YouTube Playables, falling back to localStorage on the plain web. Add a branch here for each new store. |
+| `src/story.js` | The letters, their requests, daily pacing and the notes found in the soil |
 | `src/challenges.js` | Daily goals |
 | `src/audio.js` | Synthesized sound effects, a generative music-box tune and night crickets (no audio files) |
 

@@ -201,6 +201,7 @@ export function sfx(name) {
     case 'bloom': tone(880, 0.6, 'sine', 0.04); tone(1320, 0.7, 'sine', 0.025, 0.08); break;
     case 'unlock': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.45, 'triangle', 0.07, i * 0.09)); break;
     case 'goal': [659, 784, 988, 1318].forEach((f, i) => tone(f, 0.6, 'sine', 0.08, i * 0.11)); break;
+    case 'letter': noise(0.25, 0.05, 2600); [784, 988, 1175].forEach((f, i) => tone(f, 0.9, 'sine', 0.05, 0.15 + i * 0.16)); break;
   }
 }
 

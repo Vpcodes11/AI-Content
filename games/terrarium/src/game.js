@@ -1,6 +1,7 @@
 // Game shell: loop, input, HUD, saving, daily goal, offline catch-up.
 import * as S from './sim.js';
-import { layout, screenToWorld, draw, spawnFx, drawIcon } from './render.js';
+import { layout, screenToWorld, draw, spawnFx, drawIcon, setScene } from './render.js';
+import { seasonOf, SEASON_NAMES, JOURNAL } from './seasons.js';
 import { platform } from './platform.js';
 import { sfx, unlockAudio, setAudioEnabled, setMusic, setNight } from './audio.js';
 import { challengeFor, checkChallenge, todayKey, CHALLENGE_REWARD } from './challenges.js';
@@ -92,7 +93,8 @@ function updateHud() {
   $('dew').textContent = Math.floor(s.dew);
   const night = S.isNight(s);
   setNight(S.light(s) < 0.3);
-  $('day').textContent = `Day ${S.dayNumber(s)}`;
+  $('day').textContent = `Day ${S.dayNumber(s)} · ${SEASON_NAMES[s.season] || ''}`;
+  $('journal-badge').hidden = !s.journalNew;
   $('clock').classList.toggle('moon', night);
   $('harmony').textContent = s.harmony;
   $('thriving').textContent = s.thriving > 0 ? `${s.thriving}-day thriving streak` : '';
@@ -167,6 +169,41 @@ $('letters-btn').addEventListener('click', () => {
   if (letterWaiting(s, todayKey())) readNewLetter();
   else showBundle();
 });
+
+// ---------- seasons + field journal ----------
+function tickSeasonAndJournal() {
+  s.season = seasonOf();
+  setScene(s.season, initStory(s).read.includes('ada'));
+  if (!s.journal) s.journal = {};
+  const seen = s.journal;
+  const mark = (id, label) => {
+    if (seen[id]) return;
+    seen[id] = 1;
+    s.journalNew = true;
+    if (label) { sfx('unlock'); toast(`Rare visitor: ${label}! It's in your field journal.`, 4500); save(); }
+  };
+  for (const p of s.plants) { mark(p.k); if (p.v) mark('v:' + p.v, JOURNAL.find((e) => e.id === 'v:' + p.v)?.name); }
+  for (const b of s.bugs) { mark(b.k); if (b.v) mark('v:' + b.v, JOURNAL.find((e) => e.id === 'v:' + b.v)?.name); }
+}
+
+function showJournal() {
+  s.journalNew = false;
+  const seen = s.journal || {};
+  const found = JOURNAL.filter((e) => seen[e.id]).length;
+  const cards = JOURNAL.map((e, i) => {
+    const got = !!seen[e.id];
+    const desc = got ? e.text : e.hint || 'Not found yet';
+    return `<div class="entry${e.v ? ' rare' : ''}${got ? '' : ' unseen'}"><canvas data-i="${i}" aria-hidden="true"></canvas><div><b>${got ? esc(e.name) : '???'}</b><small>${esc(desc)}</small></div></div>`;
+  }).join('');
+  modal(`<h2>Field journal</h2><p class="status">${found} of ${JOURNAL.length} found · ${SEASON_NAMES[s.season]} brings a rare visitor</p><div class="journal">${cards}</div>`, 'Close');
+  for (const cv of document.querySelectorAll('.journal canvas')) {
+    const e = JOURNAL[Number(cv.dataset.i)];
+    drawIcon(cv, e.kind, !seen[e.id], e.v);
+  }
+  updateHud();
+}
+
+$('journal-btn').addEventListener('click', () => { unlockAudio(); showJournal(); });
 
 let letterAnnounced = false;
 function tickStory() {
@@ -307,6 +344,7 @@ function frame(now) {
     hudTimer = 0;
     checkDaily();
     tickStory();
+    tickSeasonAndJournal();
     updateHud();
     reportScore(false);
   }
@@ -365,6 +403,8 @@ async function boot() {
     s = S.createWorld((Date.now() & 0x7fffffff) ^ 0x5eed);
   }
   initStory(s);
+  s.season = seasonOf();
+  setScene(s.season, s.story.read.includes('ada'));
   const firstRun = !loaded;
   refreshDaily();
   buildToolbar();

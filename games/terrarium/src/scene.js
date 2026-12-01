@@ -40,7 +40,15 @@ function wallpaperTile(dpr) {
 }
 
 // ---------- sky, hills and the little cottage ----------
-function paintSky(g, x, y, w, h, night, dpr, moonAt) {
+const PAL = {
+  spring: { far: '#b8cba5', near: '#90b085', tree: '#f2b8c6', treeN: '#4a3f63' },
+  summer: { far: '#a9c995', near: '#7fa873', tree: '#6f9a62', treeN: '#26304f' },
+  autumn: { far: '#d4c08e', near: '#b9a06a', tree: '#d98a4a', treeN: '#4a3550' },
+  winter: { far: '#eef1f4', near: '#dfe6ec', tree: '#8a9a94', treeN: '#4c5677' },
+};
+
+function paintSky(g, x, y, w, h, night, dpr, moonAt, season = 'summer') {
+  const pal = PAL[season] || PAL.summer;
   g.save();
   g.beginPath();
   g.rect(x, y, w, h);
@@ -100,7 +108,7 @@ function paintSky(g, x, y, w, h, night, dpr, moonAt) {
     return pts;
   };
   const far = hill(y + h * 0.72, 10, 1), near = hill(y + h * 0.84, 8, 4);
-  wash(g, far, night ? '#2e3760' : '#b8cba5', { seed: 61, alpha: 0.6, layers: 4, jitter: 2, granulate: 0.15 });
+  wash(g, far, night ? (season === 'winter' ? '#5a6488' : '#2e3760') : pal.far, { seed: 61, alpha: 0.6, layers: 4, jitter: 2, granulate: 0.15 });
   // cottage on the far hill
   const hx = x + w * 0.3, hy = y + h * 0.7;
   const walls = rectPoly(hx - 7, hy - 7, 14, 9, 3);
@@ -126,9 +134,10 @@ function paintSky(g, x, y, w, h, night, dpr, moonAt) {
   for (let i = 0; i < 8; i++) {
     const tx = x + hillR() * w, ty = y + h * (0.7 + hillR() * 0.06);
     if (Math.abs(tx - hx) < 14) continue;
-    wash(g, ellipsePoly(tx, ty - 6, 3.6 + hillR() * 2.5, 6 + hillR() * 3, 12), night ? '#26304f' : '#86a678', { seed: 70 + i, alpha: 0.5, layers: 3, jitter: 0.8, granulate: 0.3 });
+    if (season === 'winter' && !night) wash(g, ellipsePoly(tx, ty - 10, 3, 2, 10), '#ffffff', { seed: 75 + i, alpha: 0.7, layers: 2, jitter: 0.3, granulate: 0 });
+    wash(g, ellipsePoly(tx, ty - 6, 3.6 + hillR() * 2.5, 6 + hillR() * 3, 12), night ? pal.treeN : pal.tree, { seed: 70 + i, alpha: 0.5, layers: 3, jitter: 0.8, granulate: 0.3 });
   }
-  wash(g, near, night ? '#232c4a' : '#90b085', { seed: 80, alpha: 0.6, layers: 4, jitter: 2, granulate: 0.25 });
+  wash(g, near, night ? (season === 'winter' ? '#4b5478' : '#232c4a') : pal.near, { seed: 80, alpha: 0.6, layers: 4, jitter: 2, granulate: 0.25 });
   // fence on the near hill
   for (let i = 0; i < 7; i++) {
     const fx = x + w * 0.55 + i * 9, fy = y + h * 0.86 - i * 0.6;
@@ -243,7 +252,7 @@ function paintBooksAndTea(g, x, y, s) {
 }
 
 // ---------- full room ----------
-export function paintRoom(view, J, dpr) {
+export function paintRoom(view, J, dpr, season = 'summer') {
   const { cssW, cssH, scale } = view;
   const c = canvas(cssW * dpr, cssH * dpr);
   const g = c.getContext('2d');
@@ -282,7 +291,19 @@ export function paintRoom(view, J, dpr) {
   props.panes = panes;
   // the moon sits in the upper-left pane, away from the tag and below the cork so it is never hidden by it
   props.moon = [wx + ww * 0.24, Math.min(wy + wh * 0.36, Math.max(wy + wh * 0.14, J.top + J.h * 0.2))];
-  paintSky(g, wx, wy, ww, wh, false, dpr);
+  paintSky(g, wx, wy, ww, wh, false, dpr, null, season);
+  props.cottage = [wx + ww * 0.3 - 0.5, wy + wh * 0.7 - 2.5];
+  if (season === 'winter') {
+    // frost creeping in from the pane corners
+    for (const [px, py, pw, ph] of [[wx, wy, ww / 2, wh * 0.45], [wx + ww / 2, wy, ww / 2, wh * 0.45], [wx, wy + wh * 0.45, ww / 2, wh * 0.55], [wx + ww / 2, wy + wh * 0.45, ww / 2, wh * 0.55]]) {
+      for (const [cx, cy, ang] of [[px + 4, py + ph - 4, -0.8], [px + pw - 4, py + ph - 4, -2.3]]) {
+        for (let k = 0; k < 5; k++) {
+          const a = ang + (k - 2) * 0.25, L = 10 + k * 3;
+          dryBrush(g, [[cx, cy], [cx + Math.cos(a) * L, cy + Math.sin(a) * L]], '#ffffff', { seed: k + (cx | 0), hairs: 2, spread: 1, alpha: 0.55, width: 0.5, gaps: 0.1 });
+        }
+      }
+    }
+  }
   // glass reflections on each pane
   for (const [px, py, pw, ph] of panes) {
     dryBrush(g, [[px + pw * 0.15, py + ph * 0.55], [px + pw * 0.45, py + ph * 0.1]], '#ffffff', { seed: px | 0, hairs: 4, spread: 3, alpha: 0.35, width: 0.8, gaps: 0.1 });
@@ -350,7 +371,7 @@ export function paintRoom(view, J, dpr) {
 }
 
 // Night: the same room under a cool wash, a fresh night sky in the panes, moonlight on the sill.
-export function paintNight(day, view, dpr) {
+export function paintNight(day, view, dpr, season = 'summer') {
   const { cssW, cssH } = view;
   const c = canvas(cssW * dpr, cssH * dpr);
   const g = c.getContext('2d');
@@ -365,7 +386,7 @@ export function paintNight(day, view, dpr) {
   g.beginPath();
   for (const [px, py, pw, ph] of day.props.panes) g.rect(px, py, pw, ph);
   g.clip();
-  paintSky(g, x, y, w, h, true, dpr, day.props.moon);
+  paintSky(g, x, y, w, h, true, dpr, day.props.moon, season);
   g.restore();
   g.save();
   g.globalCompositeOperation = 'screen';

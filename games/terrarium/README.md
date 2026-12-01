@@ -20,6 +20,12 @@ Your grandmother Wren left a bundle of letters with the village postman before s
 - Notes "found in the soil" the first time each species appears.
 - Content and rules live in `src/story.js`; `node tools/story-test.js` plays the whole story with a scripted player to prove every request can be completed.
 
+## Seasons and the field journal
+- The season turns every real week (spring, summer, autumn, winter). Each one repaints the window view and brings its own falling petals, seeds, leaves or snow, plus frost on the panes in winter.
+- Each season can bring one rare visitor: Blossom Nibbler (spring), Two-spot Beetle (summer), Golden Snail (autumn), Frost Firefly (winter). The Moonlit Glowbell can bloom at night in any season.
+- The field journal (book button) has entries for 7 species and 5 rare variants. Finding all of them takes at least a full four-week cycle.
+- After Ada's letter, the lamp in the cottage across the valley blinks two short, one long at night.
+
 ## Run locally
 ```bash
 cd games/terrarium
@@ -45,6 +51,7 @@ node tools/build.js               # dist/terrarium-playables.zip, checks Playabl
 | `src/game.js` | Loop, input, HUD, saving, daily goal, offline catch-up |
 | `src/platform.js` | **Store adapter.** Saves, score, pause/resume, audio and load signals for YouTube Playables, falling back to localStorage on the plain web. Add a branch here for each new store. |
 | `src/story.js` | The letters, their requests, daily pacing and the notes found in the soil |
+| `src/seasons.js` | Weekly seasons, rare variants and the field journal entries |
 | `src/challenges.js` | Daily goals |
 | `src/audio.js` | Synthesized sound effects, a generative music-box tune and night crickets (no audio files) |
 

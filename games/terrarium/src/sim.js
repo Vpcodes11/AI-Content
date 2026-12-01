@@ -120,6 +120,8 @@ function addPlant(s, k, x, size = 0.12) {
   return p;
 }
 
+const BUG_VARIANTS = { nibbler: ['spring', 'blossom'], hunter: ['summer', 'twospot'], snail: ['autumn', 'golden'], firefly: ['winter', 'frost'] };
+
 function countBugs(s, k) {
   let n = 0;
   for (const b of s.bugs) if (b.k === k) n++;
@@ -136,6 +138,9 @@ function addBug(s, k, x, y, energy = 1.0) {
     vx: 0, vy: 0, energy, age: 0, cd: 0, tgt: 0, eat: 0,
     dir: rand(s) < 0.5 ? -1 : 1,
   };
+  // seasonal rare visitors (the game sets s.season)
+  const rare = BUG_VARIANTS[k];
+  if (rare && s.season === rare[0] && rand(s) < 0.06) b.v = rare[1];
   s.bugs.push(b);
   s.stats.born++;
   if (k === 'nibbler') s.stats.nibBorn = (s.stats.nibBorn || 0) + 1;
@@ -316,6 +321,7 @@ function stepPlants(s, dt, L, night) {
 
     if (p.k === 'flower' && !p.bloom && p.size >= 0.9) {
       p.bloom = true;
+      if (night && rand(s) < 0.25) p.v = 'moon'; // pale bells that open in the dark
       s.stats.bloomed++;
       emit(s, { t: 'bloom', x: p.x });
     }

@@ -3,6 +3,9 @@
 import { W, H, SOIL_Y, NCOL, COLW, DAY_LEN, light, plantHeight } from './sim.js';
 import { wash, inkLine, dryBrush, makeSprite, drawSprite, softCopy, sampleQuad, ellipsePoly, leafPoly, polyPath, wobble, rgba, shade, rng as prng, rectPoly } from './paint.js';
 import { paintRoom, paintNight } from './scene.js';
+let SEASON = 'spring';
+let LAMP_SIGNAL = false;
+export function setScene(season, lampSignal) { SEASON = season || 'spring'; LAMP_SIGNAL = !!lampSignal; }
 
 // ---------- palette ----------
 const INK = '#3a2a22';
@@ -133,7 +136,7 @@ function buildCache(view) {
   const dpr = view.dpr;
   const grain = makeGrain();
   cache = {
-    key: view.key + ':' + dpr,
+    key: view.key + ':' + dpr + ':' + SEASON,
     day: null,
     night: null,
     soil: buildSoil(view),
@@ -143,8 +146,8 @@ function buildCache(view) {
     jar: buildJar(view.scale * dpr),
     fore: buildForeground(view),
   };
-  cache.day = paintRoom(view, jarScreen(view), dpr);
-  cache.night = paintNight(cache.day, view, dpr);
+  cache.day = paintRoom(view, jarScreen(view), dpr, SEASON);
+  cache.night = paintNight(cache.day, view, dpr, SEASON);
   cache.props = cache.day.props;
 }
 
@@ -459,13 +462,13 @@ function drawGlowbell(ctx, p, t, night) {
   ctx.translate(side * 2, 5);
   if (p.bloom) {
     const sc = 1.25 + p.size * 0.35;
-    drawSprite(ctx, SP.bells[p.hue % SP.bells.length], 0, 0, 0, sc, sc);
+    drawSprite(ctx, p.v === 'moon' ? SP.variants.moon : SP.bells[p.hue % SP.bells.length], 0, 0, 0, sc, sc);
   } else {
     const sc = 0.9 + p.size * 0.6;
     drawSprite(ctx, SP.bud, 0, 0, 0, sc, sc);
   }
   ctx.restore();
-  return { x: tipX, y: tipY + 10, col };
+  return { x: tipX, y: tipY + 10, col: p.v === 'moon' ? '#dfe7fb' : col };
 }
 
 function taperStem(ctx, pts, w0, w1, color, seed) {
@@ -538,7 +541,7 @@ function drawNibbler(ctx, b, t, night) {
     ctx.beginPath(); ctx.moveTo(lx, -2); ctx.lineTo(lx + sw, bob + 0.3); ctx.stroke();
   }
   // body (watercolour sprite)
-  drawSprite(ctx, SP.nibbler, 0, 0);
+  drawSprite(ctx, b.v === 'blossom' ? SP.variants.blossom : SP.nibbler, 0, 0);
   // face
   if (asleep) {
     ctx.beginPath(); ctx.moveTo(2, -6.4); ctx.quadraticCurveTo(3.4, -5.4, 4.8, -6.4); inkStroke(ctx, 0.7);
@@ -573,7 +576,7 @@ function drawBeetle(ctx, b, t) {
       inkStroke(ctx, 0.3, 'rgba(58,42,34,0.3)');
     }
   }
-  drawSprite(ctx, SP.beetle, 0, 0, flying ? -0.18 : 0);
+  drawSprite(ctx, b.v === 'twospot' ? SP.variants.twospot : SP.beetle, 0, 0, flying ? -0.18 : 0);
   eye(ctx, 6.3, -5.8, 1.15, t, b.id);
   ctx.restore();
 }
@@ -597,8 +600,16 @@ function drawSnail(ctx, b, t, night) {
     // tucked into its shell for the night
     drawSprite(ctx, SP.snailBody, -4, 0, 0, 0.55, 0.8);
   }
-  drawSprite(ctx, SP.shell, 0, 0);
+  drawSprite(ctx, b.v === 'golden' ? SP.variants.golden : SP.shell, 0, 0);
+  if (b.v === 'golden') { ctx.fillStyle = 'rgba(255,250,220,0.9)'; star4(ctx, -4, -14, 1.6); }
   if (asleep) sleepZ(ctx, 3, -18, t, b.id);
+}
+
+function star4(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
 }
 
 function sleepZ(ctx, x, y, t, id) {
@@ -624,10 +635,10 @@ function drawFirefly(ctx, b, t, night) {
     ctx.fillStyle = 'rgba(245,250,255,0.55)';
     blob(ctx, x, y, rx, ry, a); ctx.fill(); inkStroke(ctx, 0.35, 'rgba(58,42,34,0.4)');
   }
-  drawSprite(ctx, SP.firefly, 0, 0);
+  drawSprite(ctx, b.v === 'frost' ? SP.variants.frost : SP.firefly, 0, 0);
   if (night) {
     const pulse = 0.6 + 0.4 * Math.sin(t * 3 + b.id * 1.3);
-    ctx.fillStyle = `rgba(255,243,166,${0.55 + pulse * 0.45})`;
+    ctx.fillStyle = b.v === 'frost' ? `rgba(200,236,255,${0.55 + pulse * 0.45})` : `rgba(255,243,166,${0.55 + pulse * 0.45})`;
     blob(ctx, -3.6, 0.6, 2.3, 1.8); ctx.fill();
   }
   eye(ctx, 4.8, -1, 0.75, t, b.id);
@@ -743,16 +754,17 @@ function buildSprites(density) {
     }
     inkLine(g, o, { seed: 90 + i, width: 0.85, lose: 0.28 });
   }));
-  const nibbler = makeSprite(18, 16, 9, 13, density, (g) => {
+  const mkNibbler = (col, lineCol) => makeSprite(18, 16, 9, 13, density, (g) => {
     const o = ellipsePoly(0, -5, 6.6, 5, 30);
-    wash(g, o, '#a3cf74', { seed: 101, alpha: 0.3, layers: 6, jitter: 0.9, granulate: 0.7, lift: [-2.4, -7.6, 2.4, 1.3], shadow: [0.5, -1.6, 5.6, 2.2] });
+    wash(g, o, col, { seed: 101, alpha: 0.3, layers: 6, jitter: 0.9, granulate: 0.7, lift: [-2.4, -7.6, 2.4, 1.3], shadow: [0.5, -1.6, 5.6, 2.2] });
     for (const x of [-3, -0.4]) {
       const arc = [];
       for (let a = -0.9; a <= 0.9; a += 0.15) arc.push([x + Math.cos(a) * 4.2, -5 + Math.sin(a) * 4.2]);
-      dryBrush(g, arc, '#4f7a3a', { seed: 110 + x, hairs: 2, spread: 0.4, alpha: 0.4, width: 0.35, gaps: 0.15 });
+      dryBrush(g, arc, lineCol, { seed: 110 + x, hairs: 2, spread: 0.4, alpha: 0.4, width: 0.35, gaps: 0.15 });
     }
     inkLine(g, o, { seed: 120, width: 1.05, lose: 0.18 });
   });
+  const nibbler = mkNibbler('#a3cf74', '#4f7a3a');
   // moss cushions: granular greens, lifted highlights where the window light hits
   const cushion = (seed, dry) => makeSprite(26, 14, 13, 12, density, (g) => {
     const pts = [[-11, 0]];
@@ -818,50 +830,68 @@ function buildSprites(density) {
     inkLine(g, pts, { seed: 407, width: 1, lose: 0.22 });
   });
   // beetle: shell + head; eyes and legs are drawn live
-  const beetle = makeSprite(22, 16, 9, 14, density, (g) => {
+  const mkBeetle = (shellCol, spots) => makeSprite(22, 16, 9, 14, density, (g) => {
     const head = ellipsePoly(5.2, -5, 3.4, 3, 16);
     wash(g, head, '#2f2622', { seed: 501, alpha: 0.7, layers: 4, jitter: 0.3, granulate: 0.2, lift: [4.5, -6.6, 1, 0.5] });
     const shell = ellipsePoly(0, -6, 6.6, 5.8, 30);
-    wash(g, shell, '#d4462f', { seed: 502, alpha: 0.42, layers: 6, jitter: 0.7, granulate: 0.8, shadow: [2, -2.5, 5, 2.8], lift: [-2.6, -9.6, 2.3, 1.1] });
-    for (const [x, y, rr2] of [[-3, -8.5, 1.3], [1.5, -9, 1.1], [-2, -3.6, 1.1], [2.6, -3.4, 1.2], [-4.8, -5.8, 0.8]]) {
+    wash(g, shell, shellCol, { seed: 502, alpha: 0.42, layers: 6, jitter: 0.7, granulate: 0.8, shadow: [2, -2.5, 5, 2.8], lift: [-2.6, -9.6, 2.3, 1.1] });
+    for (const [x, y, rr2] of spots) {
       wash(g, ellipsePoly(x, y, rr2, rr2, 10), '#2f2622', { seed: 510 + x * 3, alpha: 0.6, layers: 3, jitter: 0.25, granulate: 0 });
     }
     dryBrush(g, [[-6.4, -6], [6.4, -6]], '#2f2622', { seed: 520, hairs: 1, alpha: 0.6, width: 0.5, gaps: 0.1 });
     inkLine(g, shell, { seed: 521, width: 1.05, lose: 0.2 });
     inkLine(g, head, { seed: 522, width: 0.7, lose: 0.3 });
   });
+  const beetle = mkBeetle('#d4462f', [[-3, -8.5, 1.3], [1.5, -9, 1.1], [-2, -3.6, 1.1], [2.6, -3.4, 1.2], [-4.8, -5.8, 0.8]]);
   // snail
   const snailBody = makeSprite(26, 12, 11, 11, density, (g) => {
     const pts = [[-9, 0], ...sampleQuad([-10, -3], [-7, -3.6], [-4, -3.5], 4), [6, -3.5], ...sampleQuad([6, -3.5], [10, -4], [10.5, -9], 5), ...sampleQuad([10.5, -9], [13, -9], [12.5, -3], 5), ...sampleQuad([12.5, -3], [12, 0], [8, 0], 4)];
     wash(g, pts, '#e8d2ab', { seed: 601, alpha: 0.5, layers: 5, jitter: 0.5, granulate: 0.6, shadow: [2, -0.8, 8, 1.2], lift: [10.5, -7, 1, 1] });
     inkLine(g, pts, { seed: 602, width: 0.95, lose: 0.25 });
   });
-  const shell = makeSprite(20, 20, 11, 18, density, (g) => {
+  const mkShell = (col, band) => makeSprite(20, 20, 11, 18, density, (g) => {
     const sx = -1.5, sy = -9.5, r0 = 7.4;
     const pts = ellipsePoly(sx, sy, r0, r0 * 0.95, 30);
-    wash(g, pts, '#c98a52', { seed: 603, alpha: 0.45, layers: 6, jitter: 0.6, granulate: 1, shadow: [sx + 2.5, sy + 3, 4.5, 3], lift: [sx - 3, sy - 4, 1.8, 1] });
+    wash(g, pts, col, { seed: 603, alpha: 0.45, layers: 6, jitter: 0.6, granulate: 1, shadow: [sx + 2.5, sy + 3, 4.5, 3], lift: [sx - 3, sy - 4, 1.8, 1] });
     const spiral = [];
     for (let a = 0; a < Math.PI * 4.2; a += 0.15) {
       const rr2 = r0 * (1 - a / (Math.PI * 4.6));
       spiral.push([sx + Math.cos(a + 1.2) * rr2 * 0.92, sy + Math.sin(a + 1.2) * rr2 * 0.88]);
     }
-    dryBrush(g, spiral, '#e7b682', { seed: 604, hairs: 2, spread: 1.4, alpha: 0.7, width: 0.8, gaps: 0.02 });
+    dryBrush(g, spiral, band, { seed: 604, hairs: 2, spread: 1.4, alpha: 0.7, width: 0.8, gaps: 0.02 });
     inkLine(g, spiral, { seed: 605, width: 0.75, lose: 0.25, closed: false, color: '#5a3420' });
     inkLine(g, pts, { seed: 606, width: 1, lose: 0.2 });
   });
+  const shell = mkShell('#c98a52', '#e7b682');
   // firefly body (wings and the glowing lantern are drawn live)
-  const firefly = makeSprite(14, 8, 7, 4, density, (g) => {
+  const mkFirefly = (lanternCol) => makeSprite(14, 8, 7, 4, density, (g) => {
     const body = ellipsePoly(0.5, 0, 3.4, 2.2, 16);
     wash(g, body, '#6b5440', { seed: 701, alpha: 0.6, layers: 4, jitter: 0.3, granulate: 0.4, lift: [-0.5, -1.2, 1.2, 0.5] });
     const lantern = ellipsePoly(-3.6, 0.6, 2.6, 2.1, 14);
-    wash(g, lantern, '#e3cf8e', { seed: 702, alpha: 0.65, layers: 4, jitter: 0.3, granulate: 0.2 });
+    wash(g, lantern, lanternCol, { seed: 702, alpha: 0.65, layers: 4, jitter: 0.3, granulate: 0.2 });
     const head = ellipsePoly(4.2, -0.6, 2, 1.9, 12);
     wash(g, head, '#3a2a22', { seed: 703, alpha: 0.75, layers: 3, jitter: 0.2, granulate: 0 });
     inkLine(g, body, { seed: 704, width: 0.75, lose: 0.25 });
     inkLine(g, lantern, { seed: 705, width: 0.7, lose: 0.25 });
     dryBrush(g, sampleQuad([5, -2.2], [6.5, -5], [8, -4.5], 6), INK, { seed: 706, hairs: 1, alpha: 0.8, width: 0.45, gaps: 0 });
   });
-  return { bells, bud, leaves, nibbler, moss, mossDry, fronds, frondsDry, stem, cap, beetle, snailBody, shell, firefly };
+  const firefly = mkFirefly('#e3cf8e');
+  const moonBell = makeSprite(22, 22, 11, 3, density, (g) => {
+    const o = bellOutline();
+    wash(g, o, '#dfe7fb', { seed: 91, alpha: 0.45, layers: 6, jitter: 0.9, granulate: 0.5, lift: [-3.2, 5, 1.5, 3.4], shadow: [4.5, 8, 3, 6] });
+    dryBrush(g, sampleQuad([-1.4, 1.5], [-3, 7], [-4.4, 12], 10), '#8f9cc4', { seed: 92, hairs: 2, spread: 0.6, alpha: 0.5, width: 0.35, gaps: 0.2 });
+    dryBrush(g, sampleQuad([1.4, 1.5], [3, 7], [4.4, 12], 10), '#8f9cc4', { seed: 93, hairs: 2, spread: 0.6, alpha: 0.5, width: 0.35, gaps: 0.2 });
+    inkLine(g, o, { seed: 94, width: 0.95, lose: 0.22, color: '#3a3550' });
+    wash(g, ellipsePoly(0, 14.7, 1.4, 1.3, 10), '#cfe4ff', { seed: 95, alpha: 0.6, layers: 3, jitter: 0.3, granulate: 0 });
+  });
+  const variants = {
+    blossom: mkNibbler('#f2a9c0', '#b45d7a'),
+    twospot: mkBeetle('#e8833a', [[-2.6, -7.5, 1.6], [2.6, -7.5, 1.6]]),
+    golden: mkShell('#e2b43c', '#fbe59a'),
+    frost: mkFirefly('#bfe7ff'),
+    moon: moonBell,
+  };
+  return { bells, bud, leaves, nibbler, moss, mossDry, fronds, frondsDry, stem, cap, beetle, snailBody, shell, firefly, variants };
 }
 
 // Jar outline as a polygon (same geometry as jarPath).
@@ -1006,7 +1036,7 @@ function buildForeground(view) {
 const motes = Array.from({ length: 22 }, (_, i) => ({ x: hash(i * 3), y: hash(i * 5 + 1), p: hash(i * 7 + 2) * 6 }));
 
 export function draw(ctx, s, view, dt, now) {
-  if (!cache || cache.key !== view.key + ':' + view.dpr) buildCache(view);
+  if (!cache || cache.key !== view.key + ':' + view.dpr + ':' + SEASON) buildCache(view);
   SP = cache.sprites;
   stepFx(dt);
   const { scale, ox, oy, cssW, cssH, dpr } = view;
@@ -1022,6 +1052,22 @@ export function draw(ctx, s, view, dt, now) {
     ctx.globalAlpha = night;
     ctx.drawImage(cache.night.canvas, 0, 0);
     ctx.globalAlpha = 1;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawWeather(ctx, cache.props, dt, night);
+  // the lamp across the valley: steady, or two short one long once Ada has written
+  const cot = cache.props.cottage;
+  if (cot && night > 0.3) {
+    let on = 1;
+    if (LAMP_SIGNAL) {
+      const u = (t % 4.2);
+      on = u < 0.3 || (u > 0.6 && u < 0.9) || (u > 1.2 && u < 2.4) ? 1 : 0;
+    }
+    if (on) {
+      ctx.globalCompositeOperation = 'screen';
+      glow(ctx, cot[0], cot[1], 16, '255,214,120', 0.75 * night);
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 
   // ---- world ----
@@ -1125,7 +1171,7 @@ export function draw(ctx, s, view, dt, now) {
       if (b.k !== 'firefly') continue;
       const pulse = 0.6 + 0.4 * Math.sin(t * 3 + b.id * 1.3);
       const lx = b.x - (b.dir < 0 ? -1 : 1) * 4.5;
-      glow(ctx, lx, b.y + 0.7, 30 + pulse * 10, '255,214,110', 0.55 * pulse * night);
+      glow(ctx, lx, b.y + 0.7, 30 + pulse * 10, b.v === 'frost' ? '170,220,255' : '255,214,110', 0.55 * pulse * night);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -1218,13 +1264,42 @@ function gradeOf(s) {
   return { sunset: bump(0.79, 0.07), dawn: bump(0.2, 0.06) };
 }
 
+// ---------- weather in the window: petals, seeds, leaves or snow ----------
+const flakes = Array.from({ length: 34 }, (_, i) => ({ u: hash(i * 11), v: hash(i * 17 + 3), s: 0.6 + hash(i * 5) * 0.8, ph: hash(i * 23) * 6 }));
+let weatherT = 0;
+function drawWeather(ctx, props, dt, night) {
+  const win = props && props.window;
+  if (!win || !props.panes) return;
+  weatherT += dt;
+  const look = {
+    spring: ['#f6c3d0', 1, 'petal'], summer: ['#fffaf0', 0.5, 'seed'],
+    autumn: ['#d98a4a', 1, 'leaf'], winter: ['#ffffff', 1.3, 'snow'],
+  }[SEASON];
+  ctx.save();
+  ctx.beginPath();
+  for (const [px, py, pw, ph] of props.panes) ctx.rect(px, py, pw, ph);
+  ctx.clip();
+  for (const f of flakes) {
+    const fall = (f.v + weatherT * 0.025 * f.s * look[1]) % 1;
+    const x = win.x + ((f.u + Math.sin(weatherT * 0.6 + f.ph) * 0.03) % 1) * win.w;
+    const y = win.y + fall * win.h;
+    ctx.globalAlpha = (look[2] === 'seed' ? 0.6 : 0.85) * (1 - night * 0.4);
+    ctx.fillStyle = look[0];
+    if (look[2] === 'snow') { blob(ctx, x, y, 1.6 * f.s, 1.6 * f.s); ctx.fill(); }
+    else if (look[2] === 'seed') { ctx.fillRect(x, y, 0.8, 3); blob(ctx, x + 0.4, y - 1, 2, 1.2); ctx.fill(); }
+    else { leafPath(ctx, x, y, 4 * f.s, 1.6 * f.s, weatherT * f.s + f.ph); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
 function hexRgb(h) {
   const [r, g, b] = hex(h);
   return `${r},${g},${b}`;
 }
 
 // ---------- toolbar icons (same art as the game) ----------
-export function drawIcon(canvas, kind, locked) {
+export function drawIcon(canvas, kind, locked, variant) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const size = 40;
   canvas.width = size * dpr;
@@ -1239,8 +1314,13 @@ export function drawIcon(canvas, kind, locked) {
   g.save();
   if (kind === 'water') {
     wateringCan(g);
+  } else if (kind === 'mushroom') {
+    g.translate(size / 2, size - 3);
+    g.scale(1.6, 1.6);
+    g.translate(0, -SOIL_Y);
+    drawMushroom(g, { id: 3, k: 'mushroom', x: 0, size: 0.8 }, 0);
   } else if (kind === 'grass' || kind === 'flower') {
-    const p = { id: kind === 'grass' ? 12 : 4, k: kind, x: 0, size: kind === 'grass' ? 0.5 : 0.15, hp: 1, bloom: true, hue: 0 };
+    const p = { id: kind === 'grass' ? 12 : 4, k: kind, x: 0, size: kind === 'grass' ? 0.5 : 0.15, hp: 1, bloom: true, hue: 0, v: variant };
     const h = plantHeight(p) + 14;
     const sc = kind === 'grass' ? 1.15 : Math.min(1.4, (size - 4) / h);
     g.translate(size / 2 - (kind === 'flower' ? 3 : 0), size - 3);
@@ -1248,7 +1328,7 @@ export function drawIcon(canvas, kind, locked) {
     g.translate(0, -SOIL_Y);
     if (kind === 'grass') drawMoss(g, p, t); else drawGlowbell(g, p, t, 0);
   } else {
-    const b = { id: 5, k: kind, x: 0, y: 0, dir: 1, eat: 1 };
+    const b = { id: 5, k: kind, x: 0, y: 0, dir: 1, eat: 1, v: variant };
     const sc = { nibbler: 2.2, hunter: 2.1, snail: 1.55, firefly: 2.6 }[kind];
     g.translate(size / 2 - (kind === 'snail' ? 2 : 1), size / 2 + (kind === 'firefly' ? 2 : 9));
     g.scale(sc, sc);

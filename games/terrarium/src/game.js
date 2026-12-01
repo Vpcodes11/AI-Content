@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import { layout, screenToWorld, draw, spawnFx, drawIcon } from './render.js';
 import { platform } from './platform.js';
-import { sfx, unlockAudio, setAudioEnabled } from './audio.js';
+import { sfx, unlockAudio, setAudioEnabled, setMusic, setNight } from './audio.js';
 import { challengeFor, checkChallenge, todayKey, CHALLENGE_REWARD } from './challenges.js';
 
 const $ = (id) => document.getElementById(id);
@@ -90,6 +90,7 @@ function updateToolbar() {
 function updateHud() {
   $('dew').textContent = Math.floor(s.dew);
   const night = S.isNight(s);
+  setNight(S.light(s) < 0.3);
   $('day').textContent = `Day ${S.dayNumber(s)}`;
   $('clock').classList.toggle('moon', night);
   $('harmony').textContent = s.harmony;
@@ -287,6 +288,11 @@ async function boot() {
   }
   refreshDaily();
   buildToolbar();
+  if (s.music === undefined) s.music = true;
+  const mb = $('music-btn');
+  const syncMusic = () => { mb.setAttribute('aria-pressed', String(s.music)); setMusic(s.music); };
+  mb.addEventListener('click', () => { unlockAudio(); s.music = !s.music; syncMusic(); save(); });
+  syncMusic();
   updateHud();
 
   setAudioEnabled(platform.audioEnabled());

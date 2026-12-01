@@ -396,10 +396,10 @@ function drawMoss(ctx, p, t) {
   const wilt = 1 - p.hp;
   const dry = wilt > 0.35;
   // fern fronds rising out of the cushion
-  const fronds = 1 + Math.floor(p.size * 2.4);
+  const fronds = v < 0.45 ? 0 : 1 + Math.floor(p.size * 1.2);
   for (let i = 0; i < fronds; i++) {
     const side = (i % 2 ? 1 : -1) * (0.5 + hash(p.id + i) * 0.6);
-    const len = h * (0.7 + hash(p.id * 3 + i) * 0.3);
+    const len = h * (0.45 + hash(p.id * 3 + i) * 0.25);
     const sway = Math.sin(t * 1.1 + p.x * 0.07 + i) * 0.05;
     const ang = side * (0.35 + wilt * 0.6) + sway;
     const set = dry ? SP.frondsDry : SP.fronds;
@@ -407,7 +407,7 @@ function drawMoss(ctx, p, t) {
   }
   // cushion
   const set = dry ? SP.mossDry : SP.moss;
-  const sc = 0.55 + p.size * 0.55 + v * 0.15;
+  const sc = 0.8 + p.size * 0.75 + v * 0.2;
   drawSprite(ctx, set[p.id % set.length], p.x, base + 0.5, 0, sc * (v < 0.5 ? -1 : 1), sc);
   // tiny moss sporophytes
   if (p.size > 0.6 && v > 0.4) {
@@ -605,12 +605,16 @@ function sleepZ(ctx, x, y, t, id) {
   const ph = (t * 0.5 + hash(id)) % 1;
   ctx.save();
   ctx.scale(1, 1);
-  ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.85;
-  ctx.fillStyle = '#f6ecd9';
-  ctx.font = 'italic 600 6px Georgia, serif';
-  ctx.fillText('z', x + ph * 4, y - ph * 8);
-  ctx.font = 'italic 600 4.5px Georgia, serif';
-  ctx.fillText('z', x + 4 + ph * 3, y - 5 - ph * 6);
+  ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 1.4);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(58,42,34,0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.fillStyle = '#fff6dc';
+  for (const [dx, dy, sz] of [[0, 0, 9], [6, -7, 7], [10, -13, 5]]) {
+    ctx.font = `italic 700 ${sz}px Georgia, serif`;
+    ctx.strokeText('z', x + dx + ph * 3, y + dy - ph * 7);
+    ctx.fillText('z', x + dx + ph * 3, y + dy - ph * 7);
+  }
   ctx.restore();
 }
 
@@ -1105,7 +1109,7 @@ export function draw(ctx, s, view, dt, now) {
   // night falls: multiply the jar interior toward dusk blue
   if (night > 0.01 || L < 0.95) {
     ctx.globalCompositeOperation = 'multiply';
-    const dusk = L < 0.5 ? lerpColor('#ffffff', '#666da0', night) : lerpColor('#ffffff', '#f6dcc0', clamp((0.95 - L) * 2, 0, 1));
+    const dusk = L < 0.5 ? lerpColor('#ffffff', '#7980ae', night) : lerpColor('#ffffff', '#f6dcc0', clamp((0.95 - L) * 2, 0, 1));
     ctx.fillStyle = dusk;
     ctx.fillRect(-20, -NECK - 20, W + 40, H + NECK + 40);
     ctx.globalCompositeOperation = 'source-over';
@@ -1113,7 +1117,10 @@ export function draw(ctx, s, view, dt, now) {
   // glows (additive)
   if (night > 0.05) {
     ctx.globalCompositeOperation = 'screen';
-    for (const [x, y, r, rgb, a] of glows) glow(ctx, x, y, r, rgb, a * night);
+    // warm pool of light gathered from the glowing bells and fireflies
+    const warmth = Math.min(1, glows.length * 0.12 + s.bugs.filter((b) => b.k === 'firefly').length * 0.08);
+    glow(ctx, W / 2, SOIL_Y - 50, 260, '255,196,128', 0.16 * night * (0.4 + warmth));
+    for (const [x, y, r, rgb, a] of glows) glow(ctx, x, y, r * 1.35, rgb, a * night);
     for (const b of s.bugs) {
       if (b.k !== 'firefly') continue;
       const pulse = 0.6 + 0.4 * Math.sin(t * 3 + b.id * 1.3);
@@ -1233,9 +1240,9 @@ export function drawIcon(canvas, kind, locked) {
   if (kind === 'water') {
     wateringCan(g);
   } else if (kind === 'grass' || kind === 'flower') {
-    const p = { id: kind === 'grass' ? 11 : 4, k: kind, x: 0, size: kind === 'grass' ? 0.45 : 0.15, hp: 1, bloom: true, hue: 0 };
+    const p = { id: kind === 'grass' ? 12 : 4, k: kind, x: 0, size: kind === 'grass' ? 0.5 : 0.15, hp: 1, bloom: true, hue: 0 };
     const h = plantHeight(p) + 14;
-    const sc = Math.min(1.4, (size - 4) / h);
+    const sc = kind === 'grass' ? 1.15 : Math.min(1.4, (size - 4) / h);
     g.translate(size / 2 - (kind === 'flower' ? 3 : 0), size - 3);
     g.scale(sc, sc);
     g.translate(0, -SOIL_Y);

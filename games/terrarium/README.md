@@ -31,11 +31,13 @@ node tools/build.js               # dist/terrarium-playables.zip, checks Playabl
 | File | What it does |
 |---|---|
 | `src/sim.js` | All game rules. Pure and deterministic (seeded RNG), no DOM. Headless tests run against it. |
-| `src/render.js` | Procedural canvas drawing (no image assets) |
+| `src/render.js` | Draws the jar, plants and critters each frame from cached watercolour sprites |
+| `src/paint.js` | Watercolour toolkit (washes, light-aware ink, dry brush, soft blur) plus the art-direction rules |
+| `src/scene.js` | The painted room (wallpaper, window view, curtains, sill, props), day and night versions |
 | `src/game.js` | Loop, input, HUD, saving, daily goal, offline catch-up |
 | `src/platform.js` | **Store adapter.** Saves, score, pause/resume, audio and load signals for YouTube Playables, falling back to localStorage on the plain web. Add a branch here for each new store. |
 | `src/challenges.js` | Daily goals |
-| `src/audio.js` | Synthesized sound effects (no audio files) |
+| `src/audio.js` | Synthesized sound effects, a generative music-box tune and night crickets (no audio files) |
 
 ## Playables checklist
 - [x] SDK loaded via `<script src="https://www.youtube.com/game_api/v1">` before game code

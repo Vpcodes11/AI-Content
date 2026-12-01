@@ -40,7 +40,7 @@ function wallpaperTile(dpr) {
 }
 
 // ---------- sky, hills and the little cottage ----------
-function paintSky(g, x, y, w, h, night, dpr) {
+function paintSky(g, x, y, w, h, night, dpr, moonAt) {
   g.save();
   g.beginPath();
   g.rect(x, y, w, h);
@@ -78,7 +78,8 @@ function paintSky(g, x, y, w, h, night, dpr) {
   g.drawImage(softCopy(lay, 1.4 * dpr, 8), x, y, w, h);
 
   if (night) {
-    const mx = x + w * 0.74, my = y + h * 0.2, mr = Math.min(17, w * 0.05);
+    const [mx, my] = moonAt || [x + w * 0.74, y + h * 0.2];
+    const mr = Math.min(16, Math.max(10, w * 0.04));
     const mg = g.createRadialGradient(mx, my, mr, mx, my, mr * 4.5);
     mg.addColorStop(0, 'rgba(255,240,200,0.32)');
     mg.addColorStop(1, 'rgba(255,240,200,0)');
@@ -279,6 +280,8 @@ export function paintRoom(view, J, dpr) {
     [wx + ww / 2 + f / 2, wy + wh * 0.45 + f / 2, ww / 2 - f / 2, wh * 0.55 - f / 2],
   ];
   props.panes = panes;
+  // the moon sits in the upper-left pane, away from the tag and below the cork so it is never hidden by it
+  props.moon = [wx + ww * 0.24, Math.min(wy + wh * 0.36, Math.max(wy + wh * 0.14, J.top + J.h * 0.2))];
   paintSky(g, wx, wy, ww, wh, false, dpr);
   // glass reflections on each pane
   for (const [px, py, pw, ph] of panes) {
@@ -362,7 +365,7 @@ export function paintNight(day, view, dpr) {
   g.beginPath();
   for (const [px, py, pw, ph] of day.props.panes) g.rect(px, py, pw, ph);
   g.clip();
-  paintSky(g, x, y, w, h, true, dpr);
+  paintSky(g, x, y, w, h, true, dpr, day.props.moon);
   g.restore();
   g.save();
   g.globalCompositeOperation = 'screen';

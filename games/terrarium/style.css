@@ -95,6 +95,25 @@ html, body {
 #thriving { display: block; font: 600 11px var(--round); color: var(--terracotta); }
 #thriving:empty { display: none; }
 
+#music-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  pointer-events: auto;
+}
+#music-btn svg { width: 20px; height: 20px; }
+#music-btn .off { display: none; }
+#music-btn[aria-pressed="false"] .off { display: inline; }
+#music-btn:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+
 #stage { grid-area: stage; position: relative; min-height: 0; }
 
 /* ---------- toolbar: paper seed packets on the sill ---------- */
